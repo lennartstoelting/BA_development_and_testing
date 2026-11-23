@@ -99,5 +99,5 @@ x_s_true = sym.Matrix.vstack(p_s_true, v_s_true, q_s_true)
 # measurements
 # ---------------------------------------------------------------------------
 
-q_h_s = R(imu_cam_rotation) * (R(q) * (p_s - p) - imu_cam_translation_sym)
-p_h_s = left_quat_matrix(quat_inv(left_quat_matrix(q) * imu_cam_rotation)) * q_s
+p_h_s = R(imu_cam_rotation) * (R(q) * (p_s - p) - imu_cam_translation_sym)
+q_h_s = left_quat_matrix(quat_inv(left_quat_matrix(q) * imu_cam_rotation)) * q_s
