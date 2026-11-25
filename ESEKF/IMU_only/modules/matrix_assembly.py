@@ -78,10 +78,10 @@ P0_SPEAKER = np.diag(_stacked("speaker error state", "initial variance"))
 
 # measurement noise covariance per measurement type
 W = {
-    meas.value: np.diag(
+    measurement_type.value: np.diag(
         list(chain.from_iterable(get_def(var, "var")["noise variance"] for var in vars_))
     )
-    for meas, vars_ in MEASUREMENT_NOISE_COMPONENTS.items()
+    for measurement_type, vars_ in MEASUREMENT_NOISE_COMPONENTS.items()
 }
 
 
@@ -151,8 +151,8 @@ def build_JQJ_T(funcs, number_of_speakers: int):
     )
 
 
-def build_W(meas: MeasurementType):
-    return W[MeasurementType(meas)]
+def build_W(measurement_type: MeasurementType):
+    return W[MeasurementType(measurement_type)]
 
 
 # ---------------------------------------------------------------------------
@@ -194,38 +194,38 @@ def _measurement_inputs(x, speaker_index):
     return inputs
 
 
-def predict_measurement(funcs, meas: MeasurementType, x, speaker_index=None):
-    meas = MeasurementType(meas)
+def predict_measurement(funcs, measurement_type: MeasurementType, x, speaker_index=None):
+    measurement_type = MeasurementType(measurement_type)
     inputs = _measurement_inputs(x, speaker_index)
-    return evaluate(funcs, f"h_{meas}", **inputs).flatten()
+    return evaluate(funcs, f"h_{measurement_type}", **inputs).flatten()
 
 
-def build_H(funcs, meas: MeasurementType, x, speaker_index=None):
+def build_H(funcs, measurement_type: MeasurementType, x, speaker_index=None):
     """H for one measurement, already placed in the full error state width 15 + 9N"""
-    meas = MeasurementType(meas)
+    measurement_type = MeasurementType(measurement_type)
     inputs = _measurement_inputs(x, speaker_index)
 
-    H_imu = np.atleast_2d(evaluate(funcs, f"H_{meas}_imu", **inputs))
+    H_imu = np.atleast_2d(evaluate(funcs, f"H_{measurement_type}_imu", **inputs))
     H = np.zeros((H_imu.shape[0], LEN_DELTA_X_IMU + number_of_speakers(x) * LEN_DELTA_X_S))
     H[:, :LEN_DELTA_X_IMU] = H_imu
 
-    if meas == MeasurementType.FACE:
+    if measurement_type == MeasurementType.FACE:
         H[:, speaker_error_slice(speaker_index)] = evaluate(
-            funcs, f"H_{meas}_speaker", **inputs
+            funcs, f"H_{measurement_type}_speaker", **inputs
         )
 
     return H
 
 
-def residual(meas: MeasurementType, y, h):
+def residual(measurement_type: MeasurementType, y, h):
     """innovation y - h, for angles and quaternions not a plain subtraction"""
-    meas = MeasurementType(meas)
+    measurement_type = MeasurementType(measurement_type)
 
-    if meas == MeasurementType.FAKE_YAW:
+    if measurement_type == MeasurementType.FAKE_YAW:
         # wrap to [-pi, pi)
         return (np.atleast_1d(y - h) + np.pi) % (2 * np.pi) - np.pi
 
-    if meas == MeasurementType.FACE:
+    if measurement_type == MeasurementType.FACE:
         r_p = y[:3] - h[:3]
         # small rotation from predicted to measured quaternion: q_h^-1 ⊗ y_q ≈ [1, δθ/2]
         q_err = left_quat_matrix(quat_inv(h[3:])) @ y[3:]

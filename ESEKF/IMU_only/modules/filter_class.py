@@ -1,11 +1,21 @@
-import dill
 import numpy as np
 
-from config import FILTER_FUNCS_FILE
 from modules import *
+from modules.matrix_assembly import (
+    build_F,
+    build_H,
+    build_JQJ_T,
+    build_P0,
+    build_W,
+    inject_error,
+    load_filter_funcs,
+    number_of_speakers,
+    predict_measurement,
+    predict_nominal_state,
+    residual,
+)
 
-with open(FILTER_FUNCS_FILE, "rb") as f:
-    esekf_funcs = dill.load(f)
+esekf_funcs = load_filter_funcs()
 
 ACCEL_STATIC_THRESHOLD = 0.3
 GYRO_STATIC_THRESHOLD = 0.1
@@ -26,11 +36,7 @@ class Filter:
         self.a_b_slice = get_def("imu accel bias")["slice"]
         self.omega_b_slice = get_def("imu gyro bias")["slice"]
 
-        self.P = None
-        self.Q = None
-        self.J = None
-        self.W = None
-        self._initialize_matrices()  # temporary
+        self.P = build_P0(0)
 
         self.start_time = None
         self.previous_time = None
@@ -42,71 +48,6 @@ class Filter:
         self.gyro_calibration_buffer = []
 
         self.filter_history = []
-
-    # ---------------------------------------------------------------------------
-    # matrices initialization (implementation temporary)
-    # ---------------------------------------------------------------------------
-
-    def _initialize_matrices(self):
-        self._initialize_error_state_covariance_matrix_P()
-        self._initialize_process_noise_covariance_matrix_Q()
-        self._initialize_process_noise_jacobian_matrix_J()
-        self._initialize_measurement_noise_covariance_matrix_W()
-
-    def _initialize_error_state_covariance_matrix_P(self):
-        # for now, these values are trial and error
-        # (low number -> low variance -> high certainty)
-        initial_certainties = {
-            "position": 1e-3,  # guess
-            "velocity": 1e-3,  # guess
-            "orientation": 5e-3,  # guess
-            "accel_bias": 0.06,  # guess
-            "gyro_bias": 2e-3,  # guess
-        }
-
-        self.P = np.diag(
-            np.repeat([sigma_sqrd for _, sigma_sqrd in initial_certainties.items()], 3)
-        )
-
-    def _initialize_process_noise_covariance_matrix_Q(self):
-        accelNSD_mug = 230  # mug/√Hz
-        gyroNSD_deg = 0.015  # d/s/√Hz
-
-        # unit conversion
-        accelNSD = g2ms2(accelNSD_mug * 1e-6)  # m/s2/√Hz
-        gyroNSD = np.deg2rad(gyroNSD_deg)  # rad/s/√Hz
-
-        # multiplied by bandwidth to get standard deviation
-        sigma_accel = accelNSD * np.sqrt(IMU_SAMPLE_FREQ)
-        sigma_gyro = gyroNSD * np.sqrt(IMU_SAMPLE_FREQ)
-
-        # square sigma for variance and multiply by dt^2
-        variance_accel = (sigma_accel**2) * ((1 / IMU_SAMPLE_FREQ) ** 2)
-        variance_gyro = (sigma_gyro**2) * ((1 / IMU_SAMPLE_FREQ) ** 2)
-
-        # vorher hatte ich 1e-5 überall, halt komplett ins blaue geschätzt
-        process_noise = {
-            "velocity": variance_accel,
-            "orientation": variance_gyro,
-            "accel_bias": 9e-9,  # guess
-            "gyro_bias": 4e-12,  # guess
-        }
-
-        self.Q = np.diag(
-            np.repeat([sigma_sqrd for _, sigma_sqrd in process_noise.items()], 3)
-        )
-
-    def _initialize_process_noise_jacobian_matrix_J(self):
-        self.J = np.vstack((np.zeros((3, 12)), np.eye(12)))
-
-    def _initialize_measurement_noise_covariance_matrix_W(self):
-        measurement_noise = {
-            "accel_gravity": 2.5e-3,  # guess
-        }
-
-        self.W = np.diag(
-            np.repeat([sigma_sqrd for _, sigma_sqrd in measurement_noise.items()], 3)
-        )
 
     # ---------------------------------------------------------------------------
     # processing one sample at a time
@@ -149,7 +90,7 @@ class Filter:
 
             if imu_static:
                 # print(f"\ntriggering correction step at sample {sample_index}")
-                self._correction_step(accel_in_m_ss)
+                self._correction_step(MeasurementType.GRAVITY, accel_in_m_ss)
 
         self.filter_history.append(
             np.hstack(
@@ -251,33 +192,24 @@ class Filter:
     # ---------------------------------------------------------------------------
 
     def _prediction_step(self, a_tilde, omega_tilde, dt):
-        F_imu = esekf_funcs["F_delta_x"](
-            *self.x[self.q_slice],
-            *self.x[self.a_b_slice],
-            *self.x[self.omega_b_slice],
-            *a_tilde,
-            *omega_tilde,
-            dt,
-        )
+        u = np.concatenate([a_tilde, omega_tilde])
 
-        self.x = esekf_funcs["f_x_imu"](
-            *self.x, *a_tilde, *omega_tilde, GRAVITY_CONSTANT, dt
-        ).flatten()
-        self.x[self.q_slice] = normalize_vector(self.x[self.q_slice])
+        F = build_F(esekf_funcs, self.x, u, dt)
+        self.x = predict_nominal_state(esekf_funcs, self.x, u, dt)  # quaternions normalized
 
-        self.P = F_imu @ self.P @ F_imu.T + self.J @ self.Q @ self.J.T
+        JQJ_T = build_JQJ_T(esekf_funcs, number_of_speakers(self.x))
+        self.P = F @ self.P @ F.T + JQJ_T
 
     # ---------------------------------------------------------------------------
     # correction
     # ---------------------------------------------------------------------------
 
-    def _correction_step(self, a_tilde):
+    def _correction_step(self, measurement_type, y, speaker_index=None):
         # print(f"det of P before correction step {np.linalg.det(self.P)}")
 
-        H = esekf_funcs["H_delta_x"](*self.x[6:10], GRAVITY_CONSTANT)
-        h = esekf_funcs["h"](
-            *self.x[self.q_slice], *self.x[self.a_b_slice], GRAVITY_CONSTANT
-        ).flatten()
+        h = predict_measurement(esekf_funcs, measurement_type, self.x, speaker_index)
+        H = build_H(esekf_funcs, measurement_type, self.x, speaker_index)
+        W = build_W(measurement_type)
 
         # fmt: off
         # print(f"\norientation quaternion: {np.array2string(self.x[self.q_slice], precision=3)}")
@@ -285,8 +217,8 @@ class Filter:
         # print(f"{np.array2string(a_tilde, precision = 3)} <- accelerometer measurement")
         # fmt: on
 
-        K = self.P @ H.T @ np.linalg.inv(H @ self.P @ H.T + self.W)
-        delta_x = K @ (a_tilde - h)
+        K = self.P @ H.T @ np.linalg.inv(H @ self.P @ H.T + W)
+        delta_x = K @ residual(measurement_type, y, h)
 
         # lesbarer print von delta_x
         # print("delta x = K * (h(x) - g^h):")
@@ -295,15 +227,14 @@ class Filter:
         #         f"{comp['name']}:\n{np.array2string(delta_x[comp['slice']], precision=3)}"
         #     )
 
-        self.x = esekf_funcs["x_imu_true"](*self.x, *delta_x).flatten()
-        self.x[self.q_slice] = normalize_vector(self.x[self.q_slice])
+        self.x = inject_error(esekf_funcs, self.x, delta_x)  # quaternions normalized
 
         # standard form
         # self.P = (np.eye(15) - K @ H) @ self.P
 
         # joseph form
-        I_KH = np.eye(15) - K @ H
-        self.P = I_KH @ self.P @ I_KH.T + K @ self.W @ K.T
+        I_KH = np.eye(len(delta_x)) - K @ H
+        self.P = I_KH @ self.P @ I_KH.T + K @ W @ K.T
         self.P = (self.P + self.P.T) / 2
 
         # print(f"det of P after correction step {np.linalg.det(self.P)}\n")

@@ -460,10 +460,10 @@ def _check_func_defs():
     if duplicates:
         raise ValueError(f"FILTER_FUNCS: duplicate vars {duplicates}")
 
-    for meas in MeasurementType:
-        for var in (f"h_{meas}", f"H_{meas}_imu"):
+    for measurement_type in MeasurementType:
+        for var in (f"h_{measurement_type}", f"H_{measurement_type}_imu"):
             if var not in vars_:
-                raise ValueError(f"FILTER_FUNCS: missing {var} for measurement {meas}")
+                raise ValueError(f"FILTER_FUNCS: missing {var} for measurement {measurement_type}")
 
 
 _check_func_defs()
