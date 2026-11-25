@@ -1,3 +1,4 @@
+import hashlib
 import sympy as sym
 import numpy as np
 import time
@@ -109,3 +110,12 @@ class Timer:
         time_string = f"(after {t - self.last_checkpoint:.2f}s, total {t - self.starting_time:.2f}s)"
         self.last_checkpoint = t
         return time_string
+
+
+def hash_files(paths):
+    """sha256 over the contents of all files, to detect if any of them changed"""
+    sha = hashlib.sha256()
+    for path in paths:
+        with open(path, "rb") as f:
+            sha.update(f.read())
+    return sha.hexdigest()

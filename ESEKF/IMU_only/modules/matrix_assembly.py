@@ -1,0 +1,263 @@
+"""
+Runtime assembly of the filter matrices for N speakers (numpy only, no sympy).
+
+`funcs` is always the dict of lambdified functions from the pkl, loaded with
+load_filter_funcs(). What each function does and how to call it: FILTER_FUNCS in
+esekf_defs.py. Measurements are applied sequentially, one call per measurement
+(a face is one measurement: position + orientation together, one call per speaker).
+"""
+
+from itertools import chain
+
+import dill
+import numpy as np
+from scipy.linalg import block_diag
+
+from config import DYNAMIC_FILTER_FUNCS_FILE, FILTER_FUNCS_SOURCES
+from modules.constants import GRAVITY_CONSTANT
+from modules.esekf_defs import (
+    FILTER_FUNCS,
+    LEN_DELTA_X_IMU,
+    LEN_DELTA_X_S,
+    LEN_X_IMU,
+    LEN_X_S,
+    MEASUREMENT_NOISE_COMPONENTS,
+    MeasurementType,
+    get_def,
+)
+from modules.math_helper_funcs import (
+    hash_files,
+    left_quat_matrix,
+    normalize_vector,
+    quat_inv,
+)
+
+# ---------------------------------------------------------------------------
+# loading the dilled functions
+# ---------------------------------------------------------------------------
+
+
+def load_filter_funcs(path=DYNAMIC_FILTER_FUNCS_FILE):
+    """
+    loads the lambdified functions from the pkl and checks that it was built
+    from the current versions of FILTER_FUNCS_SOURCES (config.py)
+    """
+    if not path.exists():
+        raise FileNotFoundError(
+            f"{path} not found, run scripts/dill_kinematics_and_matrices.py first"
+        )
+
+    with open(path, "rb") as f:
+        filter_funcs = dill.load(f)
+
+    if filter_funcs["source_hash"] != hash_files(FILTER_FUNCS_SOURCES):
+        raise RuntimeError(
+            f"{path.name} is outdated: one of FILTER_FUNCS_SOURCES changed since it was "
+            "built, run scripts/dill_kinematics_and_matrices.py again"
+        )
+
+    return filter_funcs["funcs"]
+
+
+# ---------------------------------------------------------------------------
+# noise matrices (values from constants.py, assigned in esekf_defs.py)
+# ---------------------------------------------------------------------------
+
+
+def _stacked(vector_name: str, key: str):
+    return list(chain.from_iterable(c[key] for c in get_def(vector_name)["components"]))
+
+
+# process noise covariance of the noise impulses (discrete time)
+Q_IMU = np.diag(_stacked("imu noise impulses (discrete time)", "noise variance"))
+Q_SPEAKER = np.diag(_stacked("speaker noise impulses (discrete time)", "noise variance"))
+
+# initial error state covariance
+P0_IMU = np.diag(_stacked("imu error state", "initial variance"))
+P0_SPEAKER = np.diag(_stacked("speaker error state", "initial variance"))
+
+# measurement noise covariance per measurement type
+W = {
+    meas.value: np.diag(
+        list(chain.from_iterable(get_def(var, "var")["noise variance"] for var in vars_))
+    )
+    for meas, vars_ in MEASUREMENT_NOISE_COMPONENTS.items()
+}
+
+
+# ---------------------------------------------------------------------------
+# general helpers
+# ---------------------------------------------------------------------------
+
+
+def evaluate(funcs, var, **inputs):
+    """
+    calls a dilled function with the inputs named in FILTER_FUNCS, e.g.
+    evaluate(funcs, "F_imu", x_imu=..., u_tilde=..., dt=...)
+    """
+    input_names = get_def(var, "var", node=FILTER_FUNCS)["inputs"]
+    args = chain.from_iterable(np.atleast_1d(inputs[name]) for name in input_names)
+    return np.asarray(funcs[var](*args), dtype=float)
+
+
+def stack_blocks(imu_block, speaker_block, number_of_speakers: int):
+    """block diagonal of one imu block followed by N times the speaker block"""
+    if number_of_speakers < 0:
+        raise ValueError("number_of_speakers must be non-negative.")
+    return block_diag(imu_block, *([speaker_block] * number_of_speakers))
+
+
+def number_of_speakers(x):
+    n, rest = divmod(len(x) - LEN_X_IMU, LEN_X_S)
+    if rest != 0 or n < 0:
+        raise ValueError(f"state length {len(x)} does not match 16 + 10*N")
+    return n
+
+
+def imu_block(x):
+    return x[:LEN_X_IMU]
+
+
+def speaker_block(x, i):
+    start = LEN_X_IMU + i * LEN_X_S
+    return x[start : start + LEN_X_S]
+
+
+def speaker_error_slice(i):
+    start = LEN_DELTA_X_IMU + i * LEN_DELTA_X_S
+    return slice(start, start + LEN_DELTA_X_S)
+
+
+# ---------------------------------------------------------------------------
+# covariances
+# ---------------------------------------------------------------------------
+
+
+def build_P0(number_of_speakers: int = 0):
+    """initial error state covariance, right after calibration usually with zero speakers"""
+    return stack_blocks(P0_IMU, P0_SPEAKER, number_of_speakers)
+
+
+def add_speaker(x, P, x_s_init):
+    """appends a new speaker to the state, without cross covariances (simplification)"""
+    return np.concatenate([x, x_s_init]), block_diag(P, P0_SPEAKER)
+
+
+def build_JQJ_T(funcs, number_of_speakers: int):
+    J_imu = evaluate(funcs, "J_imu")
+    J_s = evaluate(funcs, "J_s")
+    return stack_blocks(
+        J_imu @ Q_IMU @ J_imu.T, J_s @ Q_SPEAKER @ J_s.T, number_of_speakers
+    )
+
+
+def build_W(meas: MeasurementType):
+    return W[MeasurementType(meas)]
+
+
+# ---------------------------------------------------------------------------
+# prediction
+# ---------------------------------------------------------------------------
+
+
+def predict_nominal_state(funcs, x, u, dt):
+    x_imu = evaluate(
+        funcs, "f_imu", x_imu=imu_block(x), u_tilde=u, g=GRAVITY_CONSTANT, dt=dt
+    ).flatten()
+    q_slice = get_def("imu orientation")["slice"]
+    x_imu[q_slice] = normalize_vector(x_imu[q_slice])
+
+    blocks = [x_imu]
+    for i in range(number_of_speakers(x)):
+        x_s = evaluate(funcs, "f_s", x_s=speaker_block(x, i), dt=dt).flatten()
+        q_s_slice = get_def("speaker orientation")["slice"]
+        x_s[q_s_slice] = normalize_vector(x_s[q_s_slice])
+        blocks.append(x_s)
+    return np.concatenate(blocks)
+
+
+def build_F(funcs, x, u, dt):
+    F_imu = evaluate(funcs, "F_imu", x_imu=imu_block(x), u_tilde=u, dt=dt)
+    F_s = evaluate(funcs, "F_s", dt=dt)
+    return stack_blocks(F_imu, F_s, number_of_speakers(x))
+
+
+# ---------------------------------------------------------------------------
+# correction
+# ---------------------------------------------------------------------------
+
+
+def _measurement_inputs(x, speaker_index):
+    inputs = {"x_imu": imu_block(x), "g": GRAVITY_CONSTANT}
+    if speaker_index is not None:
+        inputs["x_s"] = speaker_block(x, speaker_index)
+    return inputs
+
+
+def predict_measurement(funcs, meas: MeasurementType, x, speaker_index=None):
+    meas = MeasurementType(meas)
+    inputs = _measurement_inputs(x, speaker_index)
+    return evaluate(funcs, f"h_{meas}", **inputs).flatten()
+
+
+def build_H(funcs, meas: MeasurementType, x, speaker_index=None):
+    """H for one measurement, already placed in the full error state width 15 + 9N"""
+    meas = MeasurementType(meas)
+    inputs = _measurement_inputs(x, speaker_index)
+
+    H_imu = np.atleast_2d(evaluate(funcs, f"H_{meas}_imu", **inputs))
+    H = np.zeros((H_imu.shape[0], LEN_DELTA_X_IMU + number_of_speakers(x) * LEN_DELTA_X_S))
+    H[:, :LEN_DELTA_X_IMU] = H_imu
+
+    if meas == MeasurementType.FACE:
+        H[:, speaker_error_slice(speaker_index)] = evaluate(
+            funcs, f"H_{meas}_speaker", **inputs
+        )
+
+    return H
+
+
+def residual(meas: MeasurementType, y, h):
+    """innovation y - h, for angles and quaternions not a plain subtraction"""
+    meas = MeasurementType(meas)
+
+    if meas == MeasurementType.FAKE_YAW:
+        # wrap to [-pi, pi)
+        return (np.atleast_1d(y - h) + np.pi) % (2 * np.pi) - np.pi
+
+    if meas == MeasurementType.FACE:
+        r_p = y[:3] - h[:3]
+        # small rotation from predicted to measured quaternion: q_h^-1 ⊗ y_q ≈ [1, δθ/2]
+        q_err = left_quat_matrix(quat_inv(h[3:])) @ y[3:]
+        if q_err[0] < 0:  # q and -q are the same rotation, take the short way
+            q_err = -q_err
+        return np.concatenate([r_p, 2 * q_err[1:]])
+
+    return y - h
+
+
+# ---------------------------------------------------------------------------
+# injection
+# ---------------------------------------------------------------------------
+
+
+def inject_error(funcs, x, delta_x):
+    """true state = nominal state ⊕ error state, blockwise, quaternions normalized"""
+    x_imu = evaluate(
+        funcs, "x_imu_true", x_imu=imu_block(x), delta_x_imu=delta_x[:LEN_DELTA_X_IMU]
+    ).flatten()
+    q_slice = get_def("imu orientation")["slice"]
+    x_imu[q_slice] = normalize_vector(x_imu[q_slice])
+
+    blocks = [x_imu]
+    for i in range(number_of_speakers(x)):
+        x_s = evaluate(
+            funcs,
+            "x_s_true",
+            x_s=speaker_block(x, i),
+            delta_x_s=delta_x[speaker_error_slice(i)],
+        ).flatten()
+        q_s_slice = get_def("speaker orientation")["slice"]
+        x_s[q_s_slice] = normalize_vector(x_s[q_s_slice])
+        blocks.append(x_s)
+    return np.concatenate(blocks)
