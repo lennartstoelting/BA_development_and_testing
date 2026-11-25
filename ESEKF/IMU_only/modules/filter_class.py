@@ -251,12 +251,6 @@ class Filter:
     # ---------------------------------------------------------------------------
 
     def _prediction_step(self, a_tilde, omega_tilde, dt):
-        self.x = esekf_funcs["f_x_imu"](
-            *self.x, *a_tilde, *omega_tilde, GRAVITY_CONSTANT, dt
-        ).flatten()
-        self.x[self.q_slice] = normalize_vector(self.x[self.q_slice])
-
-        # hier ist die Frage ob ich das vorher mache oder nachher? Also
         F_imu = esekf_funcs["F_delta_x"](
             *self.x[self.q_slice],
             *self.x[self.a_b_slice],
@@ -265,6 +259,11 @@ class Filter:
             *omega_tilde,
             dt,
         )
+
+        self.x = esekf_funcs["f_x_imu"](
+            *self.x, *a_tilde, *omega_tilde, GRAVITY_CONSTANT, dt
+        ).flatten()
+        self.x[self.q_slice] = normalize_vector(self.x[self.q_slice])
 
         self.P = F_imu @ self.P @ F_imu.T + self.J @ self.Q @ self.J.T
 
