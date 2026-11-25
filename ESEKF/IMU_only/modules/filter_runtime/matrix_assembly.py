@@ -14,8 +14,8 @@ import numpy as np
 from scipy.linalg import block_diag
 
 from config import DYNAMIC_FILTER_FUNCS_FILE, FILTER_FUNCS_SOURCES
-from modules.constants import GRAVITY_CONSTANT
-from modules.esekf_defs import (
+from modules.definitions.constants import GRAVITY_CONSTANT
+from modules.definitions.esekf_defs import (
     FILTER_FUNCS,
     LEN_DELTA_X_IMU,
     LEN_DELTA_X_S,
@@ -25,7 +25,7 @@ from modules.esekf_defs import (
     MeasurementType,
     get_def,
 )
-from modules.math_helper_funcs import (
+from modules.definitions.math_helper_funcs import (
     hash_files,
     left_quat_matrix,
     normalize_vector,

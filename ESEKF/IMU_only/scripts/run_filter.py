@@ -12,12 +12,15 @@ it's only the connection between processes
 
 import pandas as pd
 
-from config import RAW_imu_RECS_DIR, FILTER_OUTPUT_FILE  # must come first
-from modules.esekf_defs import get_def
-from modules.filter_class import Filter
-from modules.math_helper_funcs import Timer
-from modules.plot_filter_results import orientation_panel, panel, plot_grid
-
+from config import RAW_IMU_RECS_DIR, FILTER_OUTPUT_FILE  # must come first
+from modules.definitions.esekf_defs import get_def
+from modules.filter_runtime.filter_class import Filter
+from modules.definitions.math_helper_funcs import Timer
+from modules.filter_runtime.plot_filter_results import (
+    orientation_panel,
+    panel,
+    plot_grid,
+)
 
 COLUMNS_TO_KEEP_FROM_RAW_DATA = [
     # "recording id",
@@ -69,13 +72,13 @@ def main():
 
 
 def find_recording_files() -> list:
-    if not RAW_imu_RECS_DIR.is_dir():
-        raise FileNotFoundError(f"The directory '{RAW_imu_RECS_DIR}' does not exist.")
+    if not RAW_IMU_RECS_DIR.is_dir():
+        raise FileNotFoundError(f"The directory '{RAW_IMU_RECS_DIR}' does not exist.")
 
-    recording_files = sorted(RAW_imu_RECS_DIR.glob("*.csv"))
+    recording_files = sorted(RAW_IMU_RECS_DIR.glob("*.csv"))
     if not recording_files:
         raise FileNotFoundError(
-            f"The directory '{RAW_imu_RECS_DIR}' exists but contains no CSV files."
+            f"The directory '{RAW_IMU_RECS_DIR}' exists but contains no CSV files."
         )
     return recording_files
 
@@ -174,8 +177,8 @@ def plot_filter_history(title):
             ],
         ],
         "orientation closeup": [
-            [orientation_panel(angles=("roll", "pitch", "yaw"))],
-            [orientation_panel(angles=("neon_roll", "neon_pitch", "neon_yaw"))],
+            [orientation_panel(angles=("roll", "pitch"))],
+            [orientation_panel(angles=("neon_roll", "neon_pitch"))],
         ],
     }
 

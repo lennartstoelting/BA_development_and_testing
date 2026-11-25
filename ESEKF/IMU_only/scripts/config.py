@@ -3,7 +3,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent  # imu_only/
 
-RAW_imu_RECS_DIR = PROJECT_ROOT.parent / "csv_files_of_neon_recordings"
+RAW_IMU_RECS_DIR = PROJECT_ROOT.parent / "csv_files_of_neon_recordings"
 OUTPUT_DIR = PROJECT_ROOT / "out"
 FILTER_OUTPUT_FILE = OUTPUT_DIR / "plottable_filter_output.csv"
 
@@ -12,11 +12,11 @@ DYNAMIC_FILTER_FUNCS_FILE = OUTPUT_DIR / "filter_funcs_dynamic.pkl"
 # files the dilled filter functions are derived from, if one of them changes,
 # the pkl is outdated and dill_kinematics_and_matrices.py has to run again
 FILTER_FUNCS_SOURCES = [
-    PROJECT_ROOT / "modules" / "constants.py",
-    PROJECT_ROOT / "modules" / "esekf_defs.py",
-    PROJECT_ROOT / "modules" / "math_helper_funcs.py",
-    PROJECT_ROOT / "modules" / "imu_kinematics_sym.py",
-    PROJECT_ROOT / "modules" / "speaker_kinematics_sym.py",
+    PROJECT_ROOT / "modules" / "definitions" / "constants.py",
+    PROJECT_ROOT / "modules" / "definitions" / "esekf_defs.py",
+    PROJECT_ROOT / "modules" / "definitions" / "math_helper_funcs.py",
+    PROJECT_ROOT / "modules" / "definitions" / "imu_kinematics_sym.py",
+    PROJECT_ROOT / "modules" / "definitions" / "speaker_kinematics_sym.py",
     PROJECT_ROOT / "scripts" / "dill_kinematics_and_matrices.py",
 ]
 

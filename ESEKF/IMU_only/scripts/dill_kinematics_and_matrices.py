@@ -14,10 +14,10 @@ import sympy as sym
 
 # must come before the modules imports
 from config import DYNAMIC_FILTER_FUNCS_FILE, FILTER_FUNCS_SOURCES
-from modules.constants import IMU_CAM_ROTATION, IMU_CAM_TRANSLATION
-from modules.esekf_defs import FILTER_FUNCS, get_def
-from modules.math_helper_funcs import hash_files, left_quat_matrix, quat_inv
-from modules.imu_kinematics_sym import (
+from modules.definitions.constants import IMU_CAM_ROTATION, IMU_CAM_TRANSLATION
+from modules.definitions.esekf_defs import FILTER_FUNCS, get_def
+from modules.definitions.math_helper_funcs import hash_files, left_quat_matrix, quat_inv
+from modules.definitions.imu_kinematics_sym import (
     delta_x_imu,
     delta_x_n_imu,
     dt,
@@ -31,7 +31,7 @@ from modules.imu_kinematics_sym import (
     x_imu,
     x_imu_true,
 )
-from modules.speaker_kinematics_sym import (
+from modules.definitions.speaker_kinematics_sym import (
     delta_x_s,
     delta_x_s_n,
     f_delta_x_s,

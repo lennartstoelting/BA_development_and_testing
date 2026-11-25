@@ -1,8 +1,13 @@
 import sympy as sym
 
-from modules.esekf_defs import get_sympy_vec
-from modules.imu_kinematics_sym import dt, p, q
-from modules.math_helper_funcs import R, left_quat_matrix, quat_from_axis_angle, quat_inv
+from modules.definitions.esekf_defs import get_sympy_vec
+from modules.definitions.imu_kinematics_sym import dt, p, q
+from modules.definitions.math_helper_funcs import (
+    R,
+    left_quat_matrix,
+    quat_from_axis_angle,
+    quat_inv,
+)
 
 # ---------------------------------------------------------------------------
 # fixed values

@@ -26,7 +26,7 @@ import sympy as sym
 
 # for when I want to run this file directly instead of importing it in a script
 try:
-    from modules.constants import INITIAL_VARIANCES, NOISE_VARIANCES
+    from modules.definitions.constants import INITIAL_VARIANCES, NOISE_VARIANCES
 except ModuleNotFoundError:  # when run directly as a script inside modules/
     from constants import INITIAL_VARIANCES, NOISE_VARIANCES
 

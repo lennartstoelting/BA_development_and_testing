@@ -1,7 +1,7 @@
 import sympy as sym
 
-from modules.esekf_defs import get_sympy_vec
-from modules.math_helper_funcs import (
+from modules.definitions.esekf_defs import get_sympy_vec
+from modules.definitions.math_helper_funcs import (
     R,
     left_quat_matrix,
     quat_from_axis_angle,
