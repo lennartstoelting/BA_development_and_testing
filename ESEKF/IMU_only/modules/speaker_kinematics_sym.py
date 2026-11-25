@@ -1,7 +1,8 @@
 import sympy as sym
 
-from modules import *
-from modules.imu_kinematics_sym import *
+from modules.esekf_defs import get_sympy_vec
+from modules.imu_kinematics_sym import dt, p, q
+from modules.math_helper_funcs import R, left_quat_matrix, quat_from_axis_angle, quat_inv
 
 # ---------------------------------------------------------------------------
 # fixed values
@@ -91,7 +92,7 @@ f_delta_x_s = sym.Matrix.vstack(f_delta_p_s, f_delta_v_s, f_delta_theta_s)
 
 p_s_true = p_s + delta_p_s
 v_s_true = v_s + delta_v_s
-q_s_true = left_quat_matrix(q_s) * quat_from_axis_angle(delta_theta_s)
+q_s_true = left_quat_matrix(q_s) * quat_from_axis_angle(delta_theta_s, small_angle=True)
 
 x_s_true = sym.Matrix.vstack(p_s_true, v_s_true, q_s_true)
 

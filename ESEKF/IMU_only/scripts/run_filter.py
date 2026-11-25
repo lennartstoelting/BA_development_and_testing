@@ -13,9 +13,10 @@ it's only the connection between processes
 import pandas as pd
 
 from config import RAW_imu_RECS_DIR, FILTER_OUTPUT_FILE  # must come first
-from modules import *
+from modules.esekf_defs import get_def
 from modules.filter_class import Filter
-from modules.plot_filter_results import *
+from modules.math_helper_funcs import Timer
+from modules.plot_filter_results import orientation_panel, panel, plot_grid
 
 
 COLUMNS_TO_KEEP_FROM_RAW_DATA = [

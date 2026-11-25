@@ -13,7 +13,6 @@ import numpy as np
 # physical constants
 GRAVITY_CONSTANT = 9.80665
 g2ms2 = lambda g: g * GRAVITY_CONSTANT
-GRAVITY_VEC = [0, 0, g2ms2(-1)]
 
 # system constants
 # \Delta p_{I \to c}

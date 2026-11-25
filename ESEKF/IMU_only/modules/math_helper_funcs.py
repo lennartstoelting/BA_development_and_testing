@@ -2,8 +2,6 @@ import hashlib
 import sympy as sym
 import numpy as np
 import time
-import os
-import sys
 
 # ---------------------------------------------------------------------------
 # math
@@ -30,7 +28,7 @@ def R(q):
     return _match_output_to_input_type(q, rotation_matrix)
 
 
-def quat_from_axis_angle(Phi, small_angle=True):
+def quat_from_axis_angle(Phi, small_angle):
     """
     definition see Solà 2017
     """

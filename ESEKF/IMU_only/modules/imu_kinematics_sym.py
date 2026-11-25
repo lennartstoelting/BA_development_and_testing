@@ -1,6 +1,12 @@
 import sympy as sym
 
-from modules import *
+from modules.esekf_defs import get_sympy_vec
+from modules.math_helper_funcs import (
+    R,
+    left_quat_matrix,
+    quat_from_axis_angle,
+    skew_symmetric_matrix,
+)
 
 # ---------------------------------------------------------------------------
 # fixed values
@@ -48,7 +54,7 @@ x_imu_dot = sym.Matrix.vstack(p_dot, v_dot, q_dot, a_b_dot, omega_b_dot)
 # discrete
 f_p = p + v * dt + 0.5 * (R(q) * (a_tilde - a_b) + gravity_vector_sym) * dt**2
 f_v = v + (R(q) * (a_tilde - a_b) + gravity_vector_sym) * dt
-f_q = left_quat_matrix(q) * quat_from_axis_angle((omega_tilde - omega_b) * dt)
+f_q = left_quat_matrix(q) * quat_from_axis_angle((omega_tilde - omega_b) * dt, small_angle=True)
 f_a_b = a_b
 f_omega_b = omega_b
 
@@ -111,7 +117,7 @@ f_delta_v = (
     + delta_v_n
 )
 f_delta_theta = (
-    R(quat_from_axis_angle((omega_tilde - omega_b) * dt)).T * delta_theta
+    R(quat_from_axis_angle((omega_tilde - omega_b) * dt, small_angle=True)).T * delta_theta
     - delta_omega_b * dt
     + delta_theta_n
 )
@@ -128,7 +134,7 @@ f_delta_x_imu = sym.Matrix.vstack(
 
 p_true = p + delta_p
 v_true = v + delta_v
-q_true = left_quat_matrix(q) * quat_from_axis_angle(delta_theta)
+q_true = left_quat_matrix(q) * quat_from_axis_angle(delta_theta, small_angle=True)
 a_b_true = a_b + delta_a_b
 omega_b_true = omega_b + delta_omega_b
 
