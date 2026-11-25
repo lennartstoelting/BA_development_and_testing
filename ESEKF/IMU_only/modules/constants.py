@@ -55,7 +55,8 @@ NOISE_VARIANCES = {
     "delta_v_s_n": 1e-8,  # guess
     "delta_theta_s_n": 1e-8,  # guess
     # measurement noise -> W
-    "w_g": 2.5e-3,  # guess
+    # "w_g": 2.5e-3,  # guess (old)
+    "w_g": 4.5e-3,  # tuned: NIS ~3 on static recordings (real accel noise ~3x datasheet)
     "w_p_s": 2.5e-4,  # guess
     "w_theta_s": 2.5e-4,  # guess
     "w_p": 2.5e-5,  # guess
@@ -68,8 +69,10 @@ INITIAL_VARIANCES = {
     "delta_p": 1e-3,  # guess
     "delta_v": 1e-3,  # guess
     "delta_theta": 5e-3,  # guess
-    "delta_a_b": 0.06,  # guess
-    "delta_omega_b": 2e-3,  # guess
+    # "delta_a_b": 0.06,  # guess (old)
+    "delta_a_b": 1e-3,  # tuned: bias settles in <2 s instead of 20-140 s (only together with delta_omega_b!)
+    # "delta_omega_b": 2e-3,  # guess (old)
+    "delta_omega_b": 1e-7,  # tuned: matches calibration mean accuracy, yaw drift 35-108 -> 1-4 deg/min
     # speaker error state
     "delta_p_s": 1e-4,  # guess
     "delta_v_s": 1e-5,  # guess
