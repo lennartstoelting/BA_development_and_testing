@@ -1,39 +1,34 @@
+"""
+Definitions of all ESEKF vectors (ESEKF_VECTORS) and filter functions (FILTER_FUNCS),
+plus the helper functions to build them and to get information out of them (get_def).
+Constants and noise values live in constants.py.
+
+FILTER_FUNCS is built like ESEKF_VECTORS: a list of groups, each with its functions as
+components. The dilled pkl is a flat dict keyed by the function "var", e.g. funcs["F_imu"].
+To know what a function does and how to call it, look it up here, e.g.
+    get_def("F_imu", "var", node=FILTER_FUNCS)
+
+"inputs" are the names of whole blocks, in calling order. Block names are the "var" of the
+vectors in ESEKF_VECTORS (x_imu, x_s, u_tilde, delta_x_imu, delta_x_s), plus the scalars
+g (gravity constant) and dt (time step).
+
+Measurement functions follow the naming convention
+    h_<measurement type>, H_<measurement type>_imu (and H_<measurement type>_speaker)
+
+State layout (N = number of speakers):
+    nominal state x:   [ x_imu (16) |  x_s_0 (10) |  x_s_1 (10) | ... ]
+    error state δx:    [ δx_imu (15) | δx_s_0 (9) | δx_s_1 (9) | ... ]
+"""
+
+from enum import StrEnum
+
 import sympy as sym
-import numpy as np
 
-# ---------------------------------------------------------------------------
-# constants
-# ---------------------------------------------------------------------------
-
-
-# physical constants
-GRAVITY_CONSTANT = 9.80665
-g2ms2 = lambda g: g * GRAVITY_CONSTANT
-GRAVITY_VEC = [0, 0, g2ms2(-1)]
-
-# system constants
-# \Delta p_{I \to c}
-IMU_CAM_TRANSLATION = [0, -0.0013, -0.00662]
-# \Delta q_{I \to c}
-IMU_CAM_ROTATION = [np.cos(-np.deg2rad(102) / 2), np.sin(-np.deg2rad(102) / 2), 0, 0]
-
-# length of timewindow at the start for imu calibration in seconds
-CALIBRATION_DT = 3
-
-# estimate of running average over multiple recordings
-IMU_SAMPLE_FREQ = 103.5
-
-# accelerometer / gyroscope noise spectral density from the datasheet
-ACCEL_NSD_MU_G = 230  # mug/√Hz
-GYRO_NSD_DEG = 0.015  # deg/s/√Hz
-
-# NSD -> sigma (times sqrt of bandwidth) -> variance -> times dt^2
-VARIANCE_ACCEL = ((g2ms2(ACCEL_NSD_MU_G * 1e-6) * np.sqrt(IMU_SAMPLE_FREQ)) ** 2) * (
-    (1 / IMU_SAMPLE_FREQ) ** 2
-)
-VARIANCE_GYRO = ((np.deg2rad(GYRO_NSD_DEG) * np.sqrt(IMU_SAMPLE_FREQ)) ** 2) * (
-    (1 / IMU_SAMPLE_FREQ) ** 2
-)
+# for when I want to run this file directly instead of importing it in a script
+try:
+    from modules.constants import INITIAL_VARIANCES, NOISE_VARIANCES
+except ModuleNotFoundError:  # when run directly as a script inside modules/
+    from constants import INITIAL_VARIANCES, NOISE_VARIANCES
 
 
 # ---------------------------------------------------------------------------
@@ -268,43 +263,11 @@ _add_components_slice()
 
 
 # ---------------------------------------------------------------------------
-# noise variances and initial variances
+# noise variances and initial variances (values from constants.py)
 # ---------------------------------------------------------------------------
 
-# variance per component, keyed by the component "var"
-NOISE_VARIANCES = {
-    # imu noise impulses (discrete time) -> Q
-    "delta_v_n": VARIANCE_ACCEL,
-    "delta_theta_n": VARIANCE_GYRO,
-    "delta_a_b_n": 9e-9,  # guess
-    "delta_omega_b_n": 4e-12,  # guess
-    # speaker noise impulses (discrete time) -> Q
-    "delta_v_s_n": 1e-8,  # guess
-    "delta_theta_s_n": 1e-8,  # guess
-    # measurement noise -> W
-    "w_g": 2.5e-3,  # guess
-    "w_p_s": 2.5e-4,  # guess
-    "w_theta_s": 2.5e-4,  # guess
-    "w_p": 2.5e-5,  # guess
-    "w_psi": 5e-6,  # guess
-}
 
-# initial variance per error state component, keyed by the component "var" -> P
-INITIAL_VARIANCES = {
-    # imu error state
-    "delta_p": 1e-3,  # guess
-    "delta_v": 1e-3,  # guess
-    "delta_theta": 5e-3,  # guess
-    "delta_a_b": 0.06,  # guess
-    "delta_omega_b": 2e-3,  # guess
-    # speaker error state
-    "delta_p_s": 1e-4,  # guess
-    "delta_v_s": 1e-5,  # guess
-    "delta_theta_s": 1e-6,  # guess
-}
-
-
-def _add_values_to_components(key: str, values: dict):
+def _add_variances_to_components(key: str, values: dict):
     """
     adds `key` to every component whose "var" is in `values`,
     one entry per (sub-)component dimension
@@ -322,16 +285,8 @@ def _add_values_to_components(key: str, values: dict):
         raise KeyError(f"{key}: no component with var {not_found}")
 
 
-def _add_noise_variances():
-    _add_values_to_components("noise variance", NOISE_VARIANCES)
-
-
-def _add_initial_variances():
-    _add_values_to_components("initial variance", INITIAL_VARIANCES)
-
-
-_add_noise_variances()
-_add_initial_variances()
+_add_variances_to_components("noise variance", NOISE_VARIANCES)
+_add_variances_to_components("initial variance", INITIAL_VARIANCES)
 
 
 # ---------------------------------------------------------------------------
@@ -363,8 +318,164 @@ def get_sympy_vec(target_value, target_key="var"):
     return sym.Matrix(sym.symbols(item["dims"]))
 
 
-def main():
-    """prints out assembled dictionary for debugging"""
+# ---------------------------------------------------------------------------
+# dimensions
+# ---------------------------------------------------------------------------
+
+LEN_X_IMU = get_def("imu nominal state")["len"]  # 16
+LEN_X_S = get_def("speaker nominal state")["len"]  # 10
+LEN_DELTA_X_IMU = get_def("imu error state")["len"]  # 15
+LEN_DELTA_X_S = get_def("speaker error state")["len"]  # 9
+
+
+# ---------------------------------------------------------------------------
+# measurement types
+# ---------------------------------------------------------------------------
+
+
+class MeasurementType(StrEnum):
+    GRAVITY = "gravity"  # only valid while the imu is static
+    FACE = "face"  # one speaker, position + orientation relative to camera
+    FAKE_POSITION = "fake_position"  # global imu position (Optitrack)
+    FAKE_YAW = "fake_yaw"  # imu yaw (Optitrack)
+
+
+# components of the "measurement noise" vector in ESEKF_VECTORS per measurement type
+MEASUREMENT_NOISE_COMPONENTS = {
+    MeasurementType.GRAVITY: ["w_g"],
+    MeasurementType.FACE: ["w_p_s", "w_theta_s"],
+    MeasurementType.FAKE_POSITION: ["w_p"],
+    MeasurementType.FAKE_YAW: ["w_psi"],
+}
+
+
+# ---------------------------------------------------------------------------
+# list of filter functions (structure of the pkl)
+# ---------------------------------------------------------------------------
+
+
+def _create_func_group(name: str, var: str, tex: str, components: list):
+    """same layout as _create_vector above"""
+    return {
+        "name": name,
+        "var": var,
+        "tex": tex,
+        "components": [_create_func(*c) for c in components],
+    }
+
+
+def _create_func(name: str, var: str, tex: str, inputs: list):
+    """same layout as _create_component above, with inputs instead of dims"""
+    return {
+        "name": name,
+        "var": var,
+        "tex": tex,
+        "inputs": inputs,
+    }
+
+
+FILTER_FUNCS = [
+    _create_func_group(*g)
+    for g in [
+        [
+            "imu functions",
+            "funcs_imu",
+            r"\text{imu}",
+            [
+                # fmt: off
+                ["imu nominal state kinematics", "f_imu", r"f_{imu}", ["x_imu", "u_tilde", "g", "dt"]],
+                ["imu error state jacobian", "F_imu", r"F_{\delta{x}, imu}", ["x_imu", "u_tilde", "dt"]],
+                ["imu noise impulse jacobian", "J_imu", r"J_{imu}", []],
+                ["imu true state (error injection)", "x_imu_true", r"\hat{x}_{imu}", ["x_imu", "delta_x_imu"]],
+                # fmt: on
+            ],
+        ],
+        [
+            "speaker functions",
+            "funcs_speaker",
+            r"\text{speaker}",
+            [
+                # fmt: off
+                ["speaker nominal state kinematics", "f_s", r"f_{s}", ["x_s", "dt"]],
+                ["speaker error state jacobian", "F_s", r"F_{\delta{x}, s}", ["dt"]],
+                ["speaker noise impulse jacobian", "J_s", r"J_{s}", []],
+                ["speaker true state (error injection)", "x_s_true", r"\hat{x}_{s}", ["x_s", "delta_x_s"]],
+                # fmt: on
+            ],
+        ],
+        [
+            "gravity measurement functions",
+            "funcs_gravity",
+            r"\text{gravity}",
+            [
+                # fmt: off
+                ["predicted gravity measurement", "h_gravity", r"h_{g}", ["x_imu", "g"]],
+                ["gravity measurement jacobian (imu)", "H_gravity_imu", r"H_{g, imu}", ["x_imu", "g"]],
+                # fmt: on
+            ],
+        ],
+        [
+            "face measurement functions",
+            "funcs_face",
+            r"\text{face}",
+            [
+                # fmt: off
+                # h: position (3) + quaternion (4), H: residual position (3) + angle (3)
+                ["predicted face measurement", "h_face", r"h_{s}", ["x_imu", "x_s"]],
+                ["face measurement jacobian (imu)", "H_face_imu", r"H_{s, imu}", ["x_imu", "x_s"]],
+                ["face measurement jacobian (speaker)", "H_face_speaker", r"H_{s, s}", ["x_imu", "x_s"]],
+                # fmt: on
+            ],
+        ],
+        [
+            "fake position measurement functions",
+            "funcs_fake_position",
+            r"\text{fake position}",
+            [
+                # fmt: off
+                ["predicted fake position measurement", "h_fake_position", r"h_{p}", ["x_imu"]],
+                ["fake position measurement jacobian (imu)", "H_fake_position_imu", r"H_{p, imu}", ["x_imu"]],
+                # fmt: on
+            ],
+        ],
+        [
+            "fake yaw measurement functions",
+            "funcs_fake_yaw",
+            r"\text{fake yaw}",
+            [
+                # fmt: off
+                ["predicted fake yaw measurement", "h_fake_yaw", r"h_{\psi}", ["x_imu"]],
+                ["fake yaw measurement jacobian (imu)", "H_fake_yaw_imu", r"H_{\psi, imu}", ["x_imu"]],
+                # fmt: on
+            ],
+        ],
+    ]
+]
+
+
+def _check_func_defs():
+    """only an error check, runs once on import"""
+    vars_ = [func["var"] for group in FILTER_FUNCS for func in group["components"]]
+    duplicates = {var for var in vars_ if vars_.count(var) > 1}
+    if duplicates:
+        raise ValueError(f"FILTER_FUNCS: duplicate vars {duplicates}")
+
+    for meas in MeasurementType:
+        for var in (f"h_{meas}", f"H_{meas}_imu"):
+            if var not in vars_:
+                raise ValueError(f"FILTER_FUNCS: missing {var} for measurement {meas}")
+
+
+_check_func_defs()
+
+
+# ---------------------------------------------------------------------------
+# executing this model directly
+# ---------------------------------------------------------------------------
+
+
+def _print_vectors():
+    """prints out assembled list of vectors for debugging"""
     for vec in ESEKF_VECTORS:
         print("\n---")
         print(f"\n{vec["name"]}\n")
@@ -373,6 +484,23 @@ def main():
             for index, (key, value) in enumerate(comp.items()):
                 print(f"{key}: {value}")
             print("")
+
+
+def _print_filter_funcs():
+    """prints out assembled list of filter functions for debugging"""
+    for group in FILTER_FUNCS:
+        print("\n---")
+        print(f"\n{group["name"]}\n")
+        print("---\n")
+        for func in group["components"]:
+            for key, value in func.items():
+                print(f"{key}: {value}")
+            print("")
+
+
+def main():
+    _print_vectors()
+    _print_filter_funcs()
 
 
 if __name__ == "__main__":
