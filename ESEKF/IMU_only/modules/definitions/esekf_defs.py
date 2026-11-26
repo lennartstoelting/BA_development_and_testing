@@ -1,12 +1,20 @@
 """
-Definitions of all ESEKF vectors (ESEKF_VECTORS) and filter functions (FILTER_FUNCS),
+Definitions of all ESEKF vectors (ESEKF_VECTORS) and filter functions
+(DISCRETE_FILTER_FUNCS, CONTINUOUS_FILTER_FUNCS, MEASUREMENT_FUNCS),
 plus the helper functions to build them and to get information out of them (get_def).
 Constants and noise values live in constants.py.
 
-FILTER_FUNCS is built like ESEKF_VECTORS: a list of groups, each with its functions as
-components. The dilled pkl is a flat dict keyed by the function "var", e.g. funcs["F_imu"].
+The filter function lists are built like ESEKF_VECTORS: a list of groups, each with its
+functions as components.
+- DISCRETE_FILTER_FUNCS (f_...): kinematics, jacobians and error injection for the filter
+- CONTINUOUS_FILTER_FUNCS (..._dot): kinematics and jacobians for the observability analysis
+- MEASUREMENT_FUNCS: h and H, the same for both
+Every var is unique over all three lists. There are two pkl (config.py), each a flat dict
+keyed by the function "var", e.g. funcs["F_imu_discrete"]:
+    discrete pkl   = DISCRETE_FILTER_FUNCS + MEASUREMENT_FUNCS
+    continuous pkl = CONTINUOUS_FILTER_FUNCS + MEASUREMENT_FUNCS
 To know what a function does and how to call it, look it up here, e.g.
-    get_def("F_imu", "var", node=FILTER_FUNCS)
+    get_def("F_imu_discrete", "var", node=DISCRETE_FILTER_FUNCS)
 
 "inputs" are the names of whole blocks, in calling order. Block names are the "var" of the
 vectors in ESEKF_VECTORS (x_imu, x_s, u_tilde, delta_x_imu, delta_x_s), plus the scalars
@@ -350,7 +358,7 @@ MEASUREMENT_NOISE_COMPONENTS = {
 
 
 # ---------------------------------------------------------------------------
-# list of filter functions (structure of the pkl)
+# lists of filter functions (structure of the two pkl)
 # ---------------------------------------------------------------------------
 
 
@@ -374,7 +382,7 @@ def _create_func(name: str, var: str, tex: str, inputs: list):
     }
 
 
-FILTER_FUNCS = [
+DISCRETE_FILTER_FUNCS = [
     _create_func_group(*g)
     for g in [
         [
@@ -383,8 +391,8 @@ FILTER_FUNCS = [
             r"\text{imu}",
             [
                 # fmt: off
-                ["imu nominal state kinematics", "f_imu", r"f_{imu}", ["x_imu", "u_tilde", "g", "dt"]],
-                ["imu error state jacobian", "F_imu", r"F_{\delta{x}, imu}", ["x_imu", "u_tilde", "dt"]],
+                ["imu nominal state kinematics (discrete time)", "f_imu", r"f_{imu}", ["x_imu", "u_tilde", "g", "dt"]],
+                ["imu error state jacobian (discrete time)", "F_imu_discrete", r"F_{\delta{x}, imu}", ["x_imu", "u_tilde", "dt"]],
                 ["imu noise impulse jacobian", "J_imu", r"J_{imu}", []],
                 ["imu true state (error injection)", "x_imu_true", r"\hat{x}_{imu}", ["x_imu", "delta_x_imu"]],
                 # fmt: on
@@ -396,13 +404,49 @@ FILTER_FUNCS = [
             r"\text{speaker}",
             [
                 # fmt: off
-                ["speaker nominal state kinematics", "f_s", r"f_{s}", ["x_s", "dt"]],
-                ["speaker error state jacobian", "F_s", r"F_{\delta{x}, s}", ["dt"]],
+                ["speaker nominal state kinematics (discrete time)", "f_s", r"f_{s}", ["x_s", "dt"]],
+                ["speaker error state jacobian (discrete time)", "F_s_discrete", r"F_{\delta{x}, s}", ["dt"]],
                 ["speaker noise impulse jacobian", "J_s", r"J_{s}", []],
                 ["speaker true state (error injection)", "x_s_true", r"\hat{x}_{s}", ["x_s", "delta_x_s"]],
                 # fmt: on
             ],
         ],
+    ]
+]
+
+
+CONTINUOUS_FILTER_FUNCS = [
+    _create_func_group(*g)
+    for g in [
+        [
+            "imu functions (continuous time)",
+            "funcs_imu_continuous",
+            r"\text{imu}",
+            [
+                # fmt: off
+                ["imu nominal state kinematics (continuous time)", "x_imu_dot", r"\dot{x}_{imu}", ["x_imu", "u_tilde", "g"]],
+                ["imu error state jacobian (continuous time)", "F_imu_continuous", r"F_{\delta{x}, imu}", ["x_imu", "u_tilde"]],
+                # fmt: on
+            ],
+        ],
+        [
+            "speaker functions (continuous time)",
+            "funcs_speaker_continuous",
+            r"\text{speaker}",
+            [
+                # fmt: off
+                ["speaker nominal state kinematics (continuous time)", "x_s_dot", r"\dot{x}_{s}", ["x_s"]],
+                ["speaker error state jacobian (continuous time)", "F_s_continuous", r"F_{\delta{x}, s}", []],
+                # fmt: on
+            ],
+        ],
+    ]
+]
+
+
+MEASUREMENT_FUNCS = [
+    _create_func_group(*g)
+    for g in [
         [
             "gravity measurement functions",
             "funcs_gravity",
@@ -455,15 +499,18 @@ FILTER_FUNCS = [
 
 def _check_func_defs():
     """only an error check, runs once on import"""
-    vars_ = [func["var"] for group in FILTER_FUNCS for func in group["components"]]
+    all_funcs = DISCRETE_FILTER_FUNCS + CONTINUOUS_FILTER_FUNCS + MEASUREMENT_FUNCS
+    vars_ = [func["var"] for group in all_funcs for func in group["components"]]
     duplicates = {var for var in vars_ if vars_.count(var) > 1}
     if duplicates:
-        raise ValueError(f"FILTER_FUNCS: duplicate vars {duplicates}")
+        raise ValueError(f"filter funcs: duplicate vars {duplicates}")
+
+    vars_ = [func["var"] for group in MEASUREMENT_FUNCS for func in group["components"]]
 
     for measurement_type in MeasurementType:
         for var in (f"h_{measurement_type}", f"H_{measurement_type}_imu"):
             if var not in vars_:
-                raise ValueError(f"FILTER_FUNCS: missing {var} for measurement {measurement_type}")
+                raise ValueError(f"MEASUREMENT_FUNCS: missing {var} for measurement {measurement_type}")
 
 
 _check_func_defs()
@@ -487,8 +534,8 @@ def _print_vectors():
 
 
 def _print_filter_funcs():
-    """prints out assembled list of filter functions for debugging"""
-    for group in FILTER_FUNCS:
+    """prints out assembled lists of filter functions for debugging"""
+    for group in DISCRETE_FILTER_FUNCS + CONTINUOUS_FILTER_FUNCS + MEASUREMENT_FUNCS:
         print("\n---")
         print(f"\n{group["name"]}\n")
         print("---\n")

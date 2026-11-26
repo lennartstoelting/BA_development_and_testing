@@ -1,9 +1,12 @@
 """
 Derives all kinematics and measurement functions blockwise with sympy, lambdifies them
-and dills them into DYNAMIC_FILTER_FUNCS_FILE as
+and dills them into two pkl (config.py), both as
     {"source_hash": <hash of FILTER_FUNCS_SOURCES>, "funcs": {<var>: <lambdified function>}}
+    - DISCRETE_FILTER_FUNCS_FILE: discrete kinematics + measurements (used by the filter)
+    - CONTINUOUS_FILTER_FUNCS_FILE: continuous kinematics + measurements (observability)
 
-- what is in "funcs" and how to call it: modules/esekf_defs.py (FILTER_FUNCS)
+- what is in "funcs" and how to call it: modules/esekf_defs.py
+  (DISCRETE_FILTER_FUNCS, CONTINUOUS_FILTER_FUNCS, MEASUREMENT_FUNCS)
 - how the blocks get assembled for N speakers at runtime: modules/matrix_assembly.py
 - rerun this script after every change in one of FILTER_FUNCS_SOURCES (config.py),
   loading an outdated pkl raises an error because the hash doesn't match anymore
@@ -13,12 +16,22 @@ import dill
 import sympy as sym
 
 # must come before the modules imports
-from config import DYNAMIC_FILTER_FUNCS_FILE, FILTER_FUNCS_SOURCES
+from config import (
+    CONTINUOUS_FILTER_FUNCS_FILE,
+    DISCRETE_FILTER_FUNCS_FILE,
+    FILTER_FUNCS_SOURCES,
+)
 from modules.definitions.constants import IMU_CAM_ROTATION, IMU_CAM_TRANSLATION
-from modules.definitions.esekf_defs import FILTER_FUNCS, get_def
+from modules.definitions.esekf_defs import (
+    CONTINUOUS_FILTER_FUNCS,
+    DISCRETE_FILTER_FUNCS,
+    MEASUREMENT_FUNCS,
+    get_def,
+)
 from modules.definitions.math_helper_funcs import hash_files, left_quat_matrix, quat_inv
 from modules.definitions.imu_kinematics_sym import (
     delta_x_imu,
+    delta_x_imu_dot,
     delta_x_n_imu,
     dt,
     f_delta_x_imu,
@@ -29,10 +42,12 @@ from modules.definitions.imu_kinematics_sym import (
     psi_h,
     u_tilde,
     x_imu,
+    x_imu_dot,
     x_imu_true,
 )
 from modules.definitions.speaker_kinematics_sym import (
     delta_x_s,
+    delta_x_s_dot,
     delta_x_s_n,
     f_delta_x_s,
     f_x_s,
@@ -43,10 +58,11 @@ from modules.definitions.speaker_kinematics_sym import (
     p_h_s,
     q_h_s,
     x_s,
+    x_s_dot,
     x_s_true,
 )
 
-# block names used as "inputs" in FILTER_FUNCS -> sympy symbols
+# block names used as "inputs" in the filter funcs lists -> sympy symbols
 INPUT_SYMBOLS = {
     "x_imu": list(x_imu),
     "x_s": list(x_s),
@@ -123,8 +139,24 @@ def orientation_residual_jacobian(q_h, x, x_true, delta_x):
 # ---------------------------------------------------------------------------
 
 
-def derive_expressions():
-    """all sympy expressions, keyed by the function var in FILTER_FUNCS"""
+def derive_discrete_expressions():
+    """all sympy expressions, keyed by the function var in DISCRETE_FILTER_FUNCS"""
+    return {
+        # imu
+        "f_imu": f_x_imu,
+        "F_imu_discrete": error_state_jacobian(f_delta_x_imu, delta_x_imu),
+        "J_imu": error_state_jacobian(f_delta_x_imu, delta_x_n_imu),
+        "x_imu_true": x_imu_true,
+        # speaker
+        "f_s": f_x_s,
+        "F_s_discrete": error_state_jacobian(f_delta_x_s, delta_x_s),
+        "J_s": error_state_jacobian(f_delta_x_s, delta_x_s_n),
+        "x_s_true": x_s_true,
+    }
+
+
+def derive_measurement_expressions():
+    """all sympy expressions, keyed by the function var in MEASUREMENT_FUNCS"""
 
     # face detection of one speaker (position + orientation relative to camera)
     # TODO: p_h_s uses R(q) instead of R(q).T (check in speaker_kinematics_sym.py,
@@ -146,16 +178,6 @@ def derive_expressions():
     )
 
     return {
-        # imu
-        "f_imu": f_x_imu,
-        "F_imu": error_state_jacobian(f_delta_x_imu, delta_x_imu),
-        "J_imu": error_state_jacobian(f_delta_x_imu, delta_x_n_imu),
-        "x_imu_true": x_imu_true,
-        # speaker
-        "f_s": f_x_s,
-        "F_s": error_state_jacobian(f_delta_x_s, delta_x_s),
-        "J_s": error_state_jacobian(f_delta_x_s, delta_x_s_n),
-        "x_s_true": x_s_true,
         # gravity measurement
         "h_gravity": g_h,
         "H_gravity_imu": measurement_jacobian(g_h, x_imu, x_imu_true, delta_x_imu),
@@ -174,16 +196,27 @@ def derive_expressions():
     }
 
 
-def build_filter_funcs():
-    """lambdifies every expression with the inputs from its definition in FILTER_FUNCS"""
-    expressions = derive_expressions()
-    func_defs = [func for group in FILTER_FUNCS for func in group["components"]]
+def derive_continuous_expressions():
+    """all sympy expressions, keyed by the function var in CONTINUOUS_FILTER_FUNCS"""
+    return {
+        # imu
+        "x_imu_dot": x_imu_dot,
+        "F_imu_continuous": error_state_jacobian(delta_x_imu_dot, delta_x_imu),
+        # speaker
+        "x_s_dot": x_s_dot,
+        "F_s_continuous": error_state_jacobian(delta_x_s_dot, delta_x_s),
+    }
+
+
+def build_filter_funcs(expressions, func_list):
+    """lambdifies every expression with the inputs from its definition in func_list"""
+    func_defs = [func for group in func_list for func in group["components"]]
 
     defined = {func["var"] for func in func_defs}
     if set(expressions) != defined:
         raise KeyError(
-            f"derived but not in FILTER_FUNCS: {set(expressions) - defined}, "
-            f"in FILTER_FUNCS but not derived: {defined - set(expressions)}"
+            f"derived but not in the func list: {set(expressions) - defined}, "
+            f"in the func list but not derived: {defined - set(expressions)}"
         )
 
     funcs = {}
@@ -203,15 +236,27 @@ def build_filter_funcs():
 
 
 def main():
-    filter_funcs = {
-        "source_hash": hash_files(FILTER_FUNCS_SOURCES),
-        "funcs": build_filter_funcs(),
-    }
+    source_hash = hash_files(FILTER_FUNCS_SOURCES)
+    measurement_expressions = derive_measurement_expressions()
 
-    DYNAMIC_FILTER_FUNCS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    with open(DYNAMIC_FILTER_FUNCS_FILE, "wb") as f:
-        dill.dump(filter_funcs, f)
-    print(f"wrote {DYNAMIC_FILTER_FUNCS_FILE}")
+    # both pkl contain the measurement functions
+    pkl_files = [
+        # fmt: off
+        (DISCRETE_FILTER_FUNCS_FILE, derive_discrete_expressions() | measurement_expressions, DISCRETE_FILTER_FUNCS + MEASUREMENT_FUNCS),
+        (CONTINUOUS_FILTER_FUNCS_FILE, derive_continuous_expressions() | measurement_expressions, CONTINUOUS_FILTER_FUNCS + MEASUREMENT_FUNCS),
+        # fmt: on
+    ]
+
+    for path, expressions, func_list in pkl_files:
+        filter_funcs = {
+            "source_hash": source_hash,
+            "funcs": build_filter_funcs(expressions, func_list),
+        }
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "wb") as f:
+            dill.dump(filter_funcs, f)
+        print(f"wrote {path}")
 
 
 if __name__ == "__main__":

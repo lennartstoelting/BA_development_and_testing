@@ -1,10 +1,12 @@
 """
 Runtime assembly of the filter matrices for N speakers (numpy only, no sympy).
 
-`funcs` is always the dict of lambdified functions from the pkl, loaded with
-load_filter_funcs(). What each function does and how to call it: FILTER_FUNCS in
-esekf_defs.py. Measurements are applied sequentially, one call per measurement
-(a face is one measurement: position + orientation together, one call per speaker).
+`funcs` is always the dict of lambdified functions from one of the two pkl, loaded with
+load_filter_funcs() (discrete time by default, continuous time only for the observability
+analysis). What each function does and how to call it: DISCRETE_FILTER_FUNCS,
+CONTINUOUS_FILTER_FUNCS and MEASUREMENT_FUNCS in esekf_defs.py. Measurements are applied sequentially, one call
+per measurement (a face is one measurement: position + orientation together, one call per
+speaker).
 """
 
 from itertools import chain
@@ -13,10 +15,12 @@ import dill
 import numpy as np
 from scipy.linalg import block_diag
 
-from config import DYNAMIC_FILTER_FUNCS_FILE, FILTER_FUNCS_SOURCES
+from config import DISCRETE_FILTER_FUNCS_FILE, FILTER_FUNCS_SOURCES
 from modules.definitions.constants import GRAVITY_CONSTANT
 from modules.definitions.esekf_defs import (
-    FILTER_FUNCS,
+    CONTINUOUS_FILTER_FUNCS,
+    DISCRETE_FILTER_FUNCS,
+    MEASUREMENT_FUNCS,
     LEN_DELTA_X_IMU,
     LEN_DELTA_X_S,
     LEN_X_IMU,
@@ -37,7 +41,7 @@ from modules.definitions.math_helper_funcs import (
 # ---------------------------------------------------------------------------
 
 
-def load_filter_funcs(path=DYNAMIC_FILTER_FUNCS_FILE):
+def load_filter_funcs(path=DISCRETE_FILTER_FUNCS_FILE):
     """
     loads the lambdified functions from the pkl and checks that it was built
     from the current versions of FILTER_FUNCS_SOURCES (config.py)
@@ -90,12 +94,16 @@ W = {
 # ---------------------------------------------------------------------------
 
 
+# every var is unique over the three lists, so a function can be looked up in all of them
+ALL_FILTER_FUNCS = DISCRETE_FILTER_FUNCS + CONTINUOUS_FILTER_FUNCS + MEASUREMENT_FUNCS
+
+
 def evaluate(funcs, var, **inputs):
     """
-    calls a dilled function with the inputs named in FILTER_FUNCS, e.g.
-    evaluate(funcs, "F_imu", x_imu=..., u_tilde=..., dt=...)
+    calls a dilled function with the inputs named in esekf_defs.py, e.g.
+    evaluate(funcs, "F_imu_discrete", x_imu=..., u_tilde=..., dt=...)
     """
-    input_names = get_def(var, "var", node=FILTER_FUNCS)["inputs"]
+    input_names = get_def(var, "var", node=ALL_FILTER_FUNCS)["inputs"]
     args = chain.from_iterable(np.atleast_1d(inputs[name]) for name in input_names)
     return np.asarray(funcs[var](*args), dtype=float)
 
@@ -177,8 +185,15 @@ def predict_nominal_state(funcs, x, u, dt):
 
 
 def build_F(funcs, x, u, dt):
-    F_imu = evaluate(funcs, "F_imu", x_imu=imu_block(x), u_tilde=u, dt=dt)
-    F_s = evaluate(funcs, "F_s", dt=dt)
+    F_imu = evaluate(funcs, "F_imu_discrete", x_imu=imu_block(x), u_tilde=u, dt=dt)
+    F_s = evaluate(funcs, "F_s_discrete", dt=dt)
+    return stack_blocks(F_imu, F_s, number_of_speakers(x))
+
+
+def build_F_continuous(funcs, x, u):
+    """continuous time error state jacobian, only for the observability analysis"""
+    F_imu = evaluate(funcs, "F_imu_continuous", x_imu=imu_block(x), u_tilde=u)
+    F_s = evaluate(funcs, "F_s_continuous")
     return stack_blocks(F_imu, F_s, number_of_speakers(x))
 
 

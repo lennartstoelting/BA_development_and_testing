@@ -7,10 +7,12 @@ RAW_IMU_RECS_DIR = PROJECT_ROOT.parent / "csv_files_of_neon_recordings"
 OUTPUT_DIR = PROJECT_ROOT / "out"
 FILTER_OUTPUT_FILE = OUTPUT_DIR / "plottable_filter_output.csv"
 
-DYNAMIC_FILTER_FUNCS_FILE = OUTPUT_DIR / "filter_funcs_dynamic.pkl"
+# dilled functions, discrete time (used by the filter) and continuous time (observability)
+DISCRETE_FILTER_FUNCS_FILE = OUTPUT_DIR / "discrete_filter_funcs.pkl"
+CONTINUOUS_FILTER_FUNCS_FILE = OUTPUT_DIR / "continuous_filter_funcs.pkl"
 
 # files the dilled filter functions are derived from, if one of them changes,
-# the pkl is outdated and dill_kinematics_and_matrices.py has to run again
+# both pkl are outdated and dill_kinematics_and_matrices.py has to run again
 FILTER_FUNCS_SOURCES = [
     PROJECT_ROOT / "modules" / "definitions" / "constants.py",
     PROJECT_ROOT / "modules" / "definitions" / "esekf_defs.py",
