@@ -32,6 +32,8 @@ __pycache__/
 *.avi
 *.task
 *.csv
+*.jpg
+*.png
 
 # ==========================================
 # Environment Variables & Secrets
