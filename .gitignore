@@ -55,3 +55,7 @@ Thumbs.db
 
 # Excludes a folder only at the exact root level of your project
 /lab_recordings/
+ESEKF (IMU only)/tests/compare_static_runs.py
+
+# pip install -e metadata
+*.egg-info/
