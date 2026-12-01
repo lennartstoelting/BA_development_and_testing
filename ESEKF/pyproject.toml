@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "esekf"
+version = "0.1.0"
+description = "ESEKF for IMU and face detection based speaker tracking"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "scipy",
+    "sympy",
+    "pandas",
+    "dill",
+    "matplotlib",
+]
+
+[tool.setuptools]
+py-modules = ["esekf_config"]
+
+[tool.setuptools.packages.find]
+include = ["modules*"]
