@@ -3,15 +3,27 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent  # ESEKF/
 
 # lab recordings (Neon export), one folder per recording with imu.csv, scene video, calibration.bin, ...
-RECORDINGS_DIR = PROJECT_ROOT.parent / "lab_recordings" / "test_6_24.11_großer Test, 4 Szenarien"
+RECORDINGS_DIR = (
+    PROJECT_ROOT.parent / "lab_recordings" / "test_6_24.11_großer Test, 4 Szenarien"
+)
 IMU_FILE_NAME = "imu.csv"
+SCENE_VIDEO_FILE_NAME = "Neon Scene Camera v1 ps1.mp4"
+# one int64 timestamp (ns) per video frame, written by the Neon
+SCENE_VIDEO_TIMESTAMPS_FILE_NAME = "Neon Scene Camera v1 ps1.time"
+CALIBRATION_FILE_NAME = "calibration.bin"
+
+# face detection: MediaPipe canonical face model (3D points for solvePnP) and InspireFace model pack
+FACE_MODEL_FILE = PROJECT_ROOT / "assets" / "canonical_face_model_shortened.obj"
+INSPIREFACE_MODEL_DIR = Path(
+    "~/.inspireface/ms/models/tunmxy--InspireFace/snapshots/master/Pikachu"
+).expanduser()
 
 # out/filter_funcs/ for the recording independent pkl, plus one folder per recording
 # (out/<recording name>/) for everything that belongs to that recording
 OUTPUT_DIR = PROJECT_ROOT / "out"
 FILTER_FUNCS_DIR = OUTPUT_DIR / "filter_funcs"
 FILTER_HISTORY_FILE_NAME = "filter_history.csv"
-FACE_DETECTIONS_FILE_NAME = "face_detections.csv"  # not used yet
+FACE_DETECTIONS_FILE_NAME = "face_detections.csv"
 
 # dilled functions, discrete time (used by the filter) and continuous time (observability)
 DISCRETE_FILTER_FUNCS_FILE = FILTER_FUNCS_DIR / "discrete_filter_funcs.pkl"

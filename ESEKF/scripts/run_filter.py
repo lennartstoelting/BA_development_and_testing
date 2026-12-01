@@ -27,6 +27,12 @@ from modules.filter_runtime.matrix_assembly import (
     load_filter_funcs,
 )
 from modules.definitions.helper_funcs import Timer
+from modules.recording_selection import (
+    find_recording_dirs,
+    prompt_recording_selection,
+    prompt_section_length,
+    section_file_name,
+)
 from modules.filter_runtime.plot_filter_results import (
     orientation_panel,
     panel,
@@ -53,15 +59,17 @@ COLUMNS_TO_KEEP_FROM_RAW_DATA = [
 
 
 def main():
-    # find recordings, ask user which one to run and prune unused data columns
-    try:
-        recording_dirs = find_recording_dirs()
-        selected_recording_dir = prompt_recording_selection(recording_dirs)
-        all_imu_data = load_imu_file(selected_recording_dir / IMU_FILE_NAME)
-        imu_data = all_imu_data[COLUMNS_TO_KEEP_FROM_RAW_DATA]
-    except (FileNotFoundError, ValueError) as error:
-        print(error)
-        return
+    # find recordings, ask user which one to run and how long the section should be
+    recording_dirs = find_recording_dirs(RECORDINGS_DIR, IMU_FILE_NAME)
+
+    selected_recording_dir = prompt_recording_selection(recording_dirs)
+    all_imu_data = pd.read_csv(selected_recording_dir / IMU_FILE_NAME, engine="python")
+
+    section_length_seconds = prompt_section_length()
+    imu_data_section = cut_to_section(all_imu_data, section_length_seconds)
+
+    # prune unused data columns and cut to the selected section
+    imu_data = imu_data_section[COLUMNS_TO_KEEP_FROM_RAW_DATA]
 
     timer = Timer()
     filter_funcs = load_or_redill_filter_funcs()
@@ -74,7 +82,11 @@ def main():
     del timer
 
     # plot results
-    filter_history_file = OUTPUT_DIR / selected_recording_dir.name / FILTER_HISTORY_FILE_NAME
+    filter_history_file = (
+        OUTPUT_DIR
+        / selected_recording_dir.name
+        / section_file_name(FILTER_HISTORY_FILE_NAME, section_length_seconds)
+    )
     save_filter_history(esekf.filter_history, filter_history_file)
     plot_filter_history(filter_history_file, selected_recording_dir.name)
 
@@ -88,7 +100,9 @@ def load_or_redill_filter_funcs():
     try:
         return load_filter_funcs(DISCRETE_FILTER_FUNCS_FILE, FILTER_FUNCS_SOURCES)
     except (FileNotFoundError, OutdatedFilterFuncsError) as error:
-        print(f"\n{error}\n -> re-dilling the filter functions, this takes a moment...\n")
+        print(
+            f"\n{error}\n -> re-dilling the filter functions, this takes a moment...\n"
+        )
         # imported only here, so sympy is only loaded when re-dilling is needed
         from dill_kinematics_and_matrices import main as dill_filter_funcs
 
@@ -97,52 +111,17 @@ def load_or_redill_filter_funcs():
 
 
 # ---------------------------------------------------------------------------
-# finding, selecting and loading a recording (one folder per recording)
+# cutting a recording to the selected section
 # ---------------------------------------------------------------------------
 
 
-def find_recording_dirs() -> list:
-    if not RECORDINGS_DIR.is_dir():
-        raise FileNotFoundError(f"The directory '{RECORDINGS_DIR}' does not exist.")
-
-    recording_dirs = sorted(
-        directory
-        for directory in RECORDINGS_DIR.iterdir()
-        if (directory / IMU_FILE_NAME).is_file()
-    )
-    if not recording_dirs:
-        raise FileNotFoundError(
-            f"The directory '{RECORDINGS_DIR}' contains no recording folders with an {IMU_FILE_NAME}."
-        )
-    return recording_dirs
-
-
-def prompt_recording_selection(recording_dirs):
-    print("\nThe following recordings are available:\n")
-    for index, directory in enumerate(recording_dirs):
-        print(f" {index} - {directory.name}")
-    print(" q - abort script")
-    answer = input("\nPlease select the recording by typing its index: ")
-
-    if answer == "q":
-        raise ValueError("\naborted script execution\n")
-
-    try:
-        selected_dir = recording_dirs[int(answer)]
-        print("reading recording:")
-    except (ValueError, IndexError):
-        selected_dir = recording_dirs[0]
-        print("Invalid selection! Defaulting to index 0, reading recording:")
-
-    print(f'\n > "{selected_dir.name}"\n\n ============\n')
-    return selected_dir
-
-
-def load_imu_file(file):
-    try:
-        return pd.read_csv(file, engine="python")
-    except FileNotFoundError:
-        raise FileNotFoundError(f"Reading '{file}' as CSV failed.")
+def cut_to_section(imu_data, section_length_seconds):
+    """keep only the samples within the first section_length_seconds, None = whole recording"""
+    if section_length_seconds is None:
+        return imu_data
+    timestamps = imu_data["timestamp [ns]"]
+    section_end = timestamps.iloc[0] + section_length_seconds * 1e9
+    return imu_data[timestamps <= section_end]
 
 
 # ---------------------------------------------------------------------------
