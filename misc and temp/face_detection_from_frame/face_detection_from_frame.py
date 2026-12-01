@@ -5,7 +5,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 MEDIAPIPE_OBJ_PATH = "canonical_face_model_modified.obj"
-IMAGE_DIR = "../neon_first_frame.jpg"
+IMAGE_DIR = "neon_first_frame.jpg"
 
 # [InspireFace index (2D image), MediaPipe index (3D model)]
 LANDMARK_INDICES = np.array(
