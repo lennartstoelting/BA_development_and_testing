@@ -3,7 +3,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent  # imu_only/
 
-RAW_IMU_RECS_DIR = PROJECT_ROOT.parent / "csv_files_of_neon_recordings"
+RAW_IMU_RECS_DIR = PROJECT_ROOT / "assets"
 OUTPUT_DIR = PROJECT_ROOT / "out"
 FILTER_OUTPUT_FILE = OUTPUT_DIR / "plottable_filter_output.csv"
 
