@@ -46,7 +46,7 @@ def def_vector_panel(name):
 
     def draw(ax, df):
         for symbol, color in zip(get_def(name)["dims"], COMPONENT_COLORS):
-            ax.plot(df["time"], df[symbol], label=f"${symbol}$", color=color)
+            ax.plot(df["elapsed_time"], df[symbol], label=f"${symbol}$", color=color)
         ax.set_ylabel(name)
 
     return draw
@@ -57,7 +57,7 @@ def orientation_panel(angles=("roll", "pitch", "yaw")):
 
     def draw(ax, df):
         for angle in angles:
-            ax.plot(df["time"], df[angle], label=angle.capitalize())
+            ax.plot(df["elapsed_time"], df[angle], label=angle.capitalize())
         ax.set_ylabel("Orientation (deg)")
 
     return draw
@@ -73,7 +73,7 @@ def panel(*series, ylabel=None):
     def draw(ax, df):
         for i, item in enumerate(series):
             column, label = item
-            ax.plot(df["time"], df[column], label=label, color=COMPONENT_COLORS[i])
+            ax.plot(df["elapsed_time"], df[column], label=label, color=COMPONENT_COLORS[i])
         if ylabel:
             ax.set_ylabel(ylabel)
 

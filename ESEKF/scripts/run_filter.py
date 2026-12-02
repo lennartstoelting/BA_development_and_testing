@@ -11,6 +11,7 @@ it's only the connection between processes
 """
 
 import pandas as pd
+from tqdm import tqdm
 
 from esekf_config import (
     DISCRETE_FILTER_FUNCS_FILE,
@@ -76,7 +77,7 @@ def main():
     esekf = Filter(filter_funcs)
 
     print("running filter...")
-    for index, row in imu_data.iterrows():
+    for index, row in tqdm(imu_data.iterrows(), total=len(imu_data), unit=" sample"):
         esekf.process_imu_sample(row, index)
     print(f"filter finished {timer.check()}")
     del timer
@@ -87,7 +88,9 @@ def main():
         / selected_recording_dir.name
         / section_file_name(FILTER_HISTORY_FILE_NAME, section_length_seconds)
     )
-    save_filter_history(esekf.filter_history, filter_history_file)
+    save_filter_history(
+        esekf.filter_history, imu_data["timestamp [ns]"].to_numpy(), filter_history_file
+    )
     plot_filter_history(filter_history_file, selected_recording_dir.name)
 
 
@@ -129,7 +132,7 @@ def cut_to_section(imu_data, section_length_seconds):
 # ---------------------------------------------------------------------------
 
 
-def save_filter_history(history_array, filter_history_file):
+def save_filter_history(history_array, imu_timestamps, filter_history_file):
 
     print("\n ============\n")
     print(" saving filter results to csv...")
@@ -138,26 +141,48 @@ def save_filter_history(history_array, filter_history_file):
         print("Combined history of inputs and states is empty, can't be plotted")
         return
 
+    state_columns = [
+        dim
+        for comp in get_def("imu nominal state")["components"]
+        for dim in get_def(comp["name"])["dims"]
+    ]
+    imu_input_columns = [
+        dim
+        for comp in get_def("imu input")["components"]
+        for dim in get_def(comp["name"])["dims"]
+    ]  # raw imu sensor measurements (units converted)
+    neon_orientation_columns = ["neon_roll", "neon_pitch", "neon_yaw"]
+    static_check_columns = ["accel_norm", "accel_threshold", "gyro_norm", "gyro_threshold"]
+
+    # column order of the history rows, as appended in Filter.process_imu_sample
     df = pd.DataFrame(
         history_array,
         columns=[
-            *[
-                dim
-                for comp in get_def("imu nominal state")["components"]
-                for dim in get_def(comp["name"])["dims"]
-            ],  # state
-            *[
-                dim
-                for comp in get_def("imu input")["components"]
-                for dim in get_def(comp["name"])["dims"]
-            ],  # raw imu sensor measurements (units converted)
-            *["accel_norm", "accel_threshold"],  # accel static check
-            *["gyro_norm", "gyro_threshold"],  # gyro static check
+            *state_columns,
+            *imu_input_columns,
+            *static_check_columns,
             "covariance_test",  # det P
-            *["neon_roll", "neon_pitch", "neon_yaw"],
-            "time",
+            *neon_orientation_columns,
+            "elapsed_time",
         ],
     )
+    # added here and not in the filter history: the float history would round the ns timestamps,
+    # one history row per imu sample, so the rows match imu_data
+    df.insert(0, "timestamp_ns", imu_timestamps)
+
+    # column order in the CSV: time, raw data and checks first, state last
+    # (the state grows at the back when speakers are added)
+    df = df[
+        [
+            "timestamp_ns",
+            "elapsed_time",
+            *imu_input_columns,
+            *neon_orientation_columns,
+            *static_check_columns,
+            "covariance_test",
+            *state_columns,
+        ]
+    ]
     filter_history_file.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(filter_history_file, index=False)
 
