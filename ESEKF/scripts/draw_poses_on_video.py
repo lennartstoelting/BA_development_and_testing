@@ -1,0 +1,199 @@
+"""
+Draws the face poses of one face_detections*.csv (written by run_face_detection.py)
+onto the Neon scene video of that recording: axes on the nose tip plus p, d and yaw/pitch/roll.
+The video starts at frame 0 and ends at the last frame index in the CSV,
+saved to out/<recording name>/<csv name>.mp4
+
+The original video is only read, never written.
+"""
+
+import cv2
+import numpy as np
+import pandas as pd
+from tqdm import tqdm
+
+from esekf_config import (
+    CALIBRATION_FILE_NAME,
+    FACE_DETECTIONS_FILE_NAME,
+    OUTPUT_DIR,
+    RECORDINGS_DIR,
+    SCENE_VIDEO_FILE_NAME,
+)
+from modules.definitions.constants import C_FROM_OPENCV, FACING_CAMERA
+from modules.face_pose import load_neon_calibration, pose_in_opencv_frame
+from modules.recording_selection import (
+    find_recording_dirs,
+    prompt_file_selection,
+    prompt_recording_selection,
+)
+
+# face_detections.csv -> face_detections*.csv, also finds the sections like face_detections_60s.csv
+FACE_DETECTIONS_FILE_PATTERN = FACE_DETECTIONS_FILE_NAME.replace(".csv", "*.csv")
+
+
+def main():
+    # only recordings in out/ that already have face detections, then one of their CSVs
+    output_recording_dirs = find_recording_dirs(OUTPUT_DIR, FACE_DETECTIONS_FILE_PATTERN)
+    selected_output_dir = prompt_recording_selection(output_recording_dirs)
+    face_detection_files = sorted(selected_output_dir.glob(FACE_DETECTIONS_FILE_PATTERN))
+    input_csv_path = prompt_file_selection(face_detection_files)
+
+    recording_dir = RECORDINGS_DIR / selected_output_dir.name
+    video_path = recording_dir / SCENE_VIDEO_FILE_NAME
+    camera_matrix, distortion_coefficients = load_neon_calibration(
+        recording_dir / CALIBRATION_FILE_NAME
+    )
+    output_video_path = input_csv_path.with_suffix(".mp4")
+
+    face_detections = pd.read_csv(input_csv_path)
+    poses_per_frame = group_poses_by_frame(face_detections)
+
+    video = cv2.VideoCapture(str(video_path))
+    if not video.isOpened():
+        raise FileNotFoundError(video_path)
+    # start is always frame 0, end is the last frame with a face in the CSV
+    total_frame_count = int(video.get(cv2.CAP_PROP_FRAME_COUNT))
+    last_frame_index = int(face_detections["frame_index"].max())
+    frames_to_process = min(last_frame_index + 1, total_frame_count)
+
+    frames_per_second = video.get(cv2.CAP_PROP_FPS)
+    frame_size = (
+        int(video.get(cv2.CAP_PROP_FRAME_WIDTH)),
+        int(video.get(cv2.CAP_PROP_FRAME_HEIGHT)),
+    )
+    output_video = cv2.VideoWriter(
+        str(output_video_path),
+        cv2.VideoWriter_fourcc(*"mp4v"),
+        frames_per_second,
+        frame_size,
+    )
+
+    try:
+        progress_bar = tqdm(total=frames_to_process, unit=" frame")
+        frame_index = 0
+        while frame_index < frames_to_process:
+            frame_was_read, image = video.read()
+            if not frame_was_read:
+                break
+
+            # frames without a face have no CSV row -> empty list
+            for face_box, nose_tip_position, orientation_quaternion in poses_per_frame.get(
+                frame_index, []
+            ):
+                # back from our camera frame C to OpenCV (inverse of pose_in_camera_frame)
+                rotation_vector, translation_vector = pose_in_opencv_frame(
+                    nose_tip_position, orientation_quaternion
+                )
+
+                draw_solvePnP_axes(
+                    image,
+                    rotation_vector,
+                    translation_vector,
+                    camera_matrix,
+                    distortion_coefficients,
+                )
+                draw_solvePnP_info(image, face_box, rotation_vector, translation_vector)
+
+            output_video.write(image)
+            frame_index += 1
+            progress_bar.update(1)
+
+        progress_bar.close()
+        print(f"frames 0..{frame_index - 1} -> {output_video_path}")
+
+    finally:
+        video.release()
+        output_video.release()
+
+
+def group_poses_by_frame(face_detections):
+    """{frame_index: [(face_box, nose_tip_position, orientation_quaternion), ...]}"""
+    poses_per_frame = {}
+    for row in face_detections.itertuples(index=False):
+        face_box = [int(row.box_x1), int(row.box_y1), int(row.box_x2), int(row.box_y2)]
+        nose_tip_position = np.array([row.px, row.py, row.pz])
+        orientation_quaternion = np.array([row.qw, row.qx, row.qy, row.qz])
+        poses_per_frame.setdefault(int(row.frame_index), []).append(
+            (face_box, nose_tip_position, orientation_quaternion)
+        )
+    return poses_per_frame
+
+
+# ---------------------------------------------------------------------------
+# draw calculated poses on output video
+# ---------------------------------------------------------------------------
+
+
+def draw_solvePnP_axes(
+    image, rotation_vector, translation_vector, camera_matrix, distortion_coefficients
+):
+    axis_length = 0.05  # metres
+    axis_points_model = np.array(
+        [
+            [0, 0, 0],
+            [axis_length, 0, 0],
+            [0, axis_length, 0],
+            [0, 0, axis_length],
+        ],
+        dtype=float,
+    )
+    # projectPoints does R·X + t, the distortion and the projection with K
+    axis_points_image, _ = cv2.projectPoints(
+        axis_points_model,
+        rotation_vector,
+        translation_vector,
+        camera_matrix,
+        distortion_coefficients,
+    )
+    axis_points_image = axis_points_image.reshape(-1, 2).astype(int).tolist()
+    origin = tuple(axis_points_image[0])
+    cv2.line(image, origin, tuple(axis_points_image[1]), (0, 0, 255), 3)
+    cv2.line(image, origin, tuple(axis_points_image[2]), (0, 255, 0), 3)
+    cv2.line(image, origin, tuple(axis_points_image[3]), (255, 0, 0), 3)
+
+
+def draw_solvePnP_info(image, face_box, rotation_vector, translation_vector):
+    x1, y1, x2, y2 = face_box
+
+    # Pose in our camera frame C
+    rotation_matrix, _ = cv2.Rodrigues(rotation_vector)
+    rotation_camera_from_face = C_FROM_OPENCV @ rotation_matrix
+    nose_tip_position = C_FROM_OPENCV @ translation_vector.ravel()  # metres
+    distance = np.linalg.norm(nose_tip_position)
+
+    # Angles relative to "looking straight into the camera":
+    # relative_rotation = Rz(yaw) · Rx(pitch) · Ry(roll)
+    relative_rotation = FACING_CAMERA.T @ rotation_camera_from_face
+    pitch = np.degrees(np.arcsin(np.clip(relative_rotation[2, 1], -1, 1)))
+    yaw = np.degrees(np.arctan2(-relative_rotation[0, 1], relative_rotation[1, 1]))
+    roll = np.degrees(np.arctan2(-relative_rotation[2, 0], relative_rotation[2, 2]))
+
+    text_lines = [
+        f"p = ({nose_tip_position[0]:.2f}, {nose_tip_position[1]:.2f}, {nose_tip_position[2]:.2f}) m",
+        f"d = {distance:.2f} m",
+        f"yaw {yaw:.0f}  pitch {pitch:.0f}  roll {roll:.0f} deg",
+    ]
+    for line_number, text in enumerate(text_lines):
+        draw_boxed_text(image, text, (x1, y2 + 25 + 25 * line_number))
+
+
+def draw_boxed_text(image, text, position, padding=4):
+    """white text on a filled black box, readable on any background"""
+    (text_width, text_height), baseline = cv2.getTextSize(
+        text, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2
+    )
+    x, y = position
+    cv2.rectangle(
+        image,
+        (x - padding, y - text_height - padding),
+        (x + text_width + padding, y + baseline + padding),
+        (0, 0, 0),
+        -1,
+    )
+    cv2.putText(
+        image, text, position, cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2, cv2.LINE_AA
+    )
+
+
+if __name__ == "__main__":
+    main()

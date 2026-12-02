@@ -1,24 +1,28 @@
 """
 Finding the recording folders (one folder per recording) and asking the user which one to use.
-Shared by the scripts (run_filter.py, run_face_detection.py), which pass in the paths from esekf_config.py.
+Shared by the scripts (run_filter.py, run_face_detection.py, draw_poses_on_video.py), which pass in the paths from esekf_config.py.
 """
 
 import sys
 
 
-def find_recording_dirs(recordings_dir, required_file_name) -> list:
-    """all recording folders in recordings_dir that contain the file the calling script needs"""
+def find_recording_dirs(recordings_dir, required_file_pattern) -> list:
+    """
+    all recording folders in recordings_dir that contain the file the calling script needs,
+    required_file_pattern is a file name ("imu.csv") or a glob pattern ("face_detections*.csv")
+    """
     if not recordings_dir.is_dir():
         raise FileNotFoundError(f"The directory '{recordings_dir}' does not exist.")
 
     recording_dirs = sorted(
         directory
         for directory in recordings_dir.iterdir()
-        if (directory / required_file_name).is_file()
+        if directory.is_dir()
+        and any(path.is_file() for path in directory.glob(required_file_pattern))
     )
     if not recording_dirs:
         raise FileNotFoundError(
-            f"The directory '{recordings_dir}' contains no recording folders with a '{required_file_name}'."
+            f"The directory '{recordings_dir}' contains no recording folders with a '{required_file_pattern}'."
         )
     return recording_dirs
 
@@ -44,16 +48,37 @@ def prompt_recording_selection(recording_dirs):
     return selected_dir
 
 
+def prompt_file_selection(files):
+    print("\nThe following files are available:\n")
+    for index, file in enumerate(files):
+        print(f" {index} - {file.name}")
+    print(" q - abort script")
+    answer = input("\nPlease select the file by typing its index: ")
+
+    if answer == "q":
+        sys.exit("\naborted script execution\n")
+
+    try:
+        selected_file = files[int(answer)]
+        print("reading file:")
+    except (ValueError, IndexError):
+        selected_file = files[0]
+        print("Invalid selection! Defaulting to index 0, reading file:")
+
+    print(f'\n > "{selected_file.name}"\n\n ============\n')
+    return selected_file
+
+
 def prompt_section_length(default_length_seconds=60):
     """section length in seconds from the start of the recording, None = whole recording"""
-    answer = input(
+    print(
         "How long do you want the section to be?\n"
         f"\n 0     - whole recording"
         f"\n Num   - number of seconds"
         f"\n Enter - default {default_length_seconds} s"
         f"\n q     - abort script"
-        f"\n\nType any number: "
     )
+    answer = input(f"\nType any number: ")
     if answer == "q":
         sys.exit("\naborted script execution\n")
     if answer == "":

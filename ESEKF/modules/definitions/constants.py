@@ -21,6 +21,8 @@ IMU_CAM_TRANSLATION = [0, -0.0013, -0.00662]
 IMU_CAM_ROTATION = [np.cos(-np.deg2rad(102) / 2), np.sin(-np.deg2rad(102) / 2), 0, 0]
 # OpenCV camera frame (x right, y down, z forward) -> our camera frame C (x right, y forward, z up)
 C_FROM_OPENCV = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], dtype=float)
+# orientation of a face looking straight back into the camera, expressed in C (= Rz(180°))
+FACING_CAMERA = np.diag([-1.0, -1.0, 1.0])
 
 # length of timewindow at the start for imu calibration in seconds
 CALIBRATION_DT = 3
