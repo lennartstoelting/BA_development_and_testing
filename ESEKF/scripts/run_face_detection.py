@@ -7,13 +7,12 @@ saved to out/<recording name>/face_detections.csv
 The original video is only read, never written.
 """
 
-import csv
 import time
 
 import cv2
 import inspireface as isf
 import numpy as np
-from scipy.spatial.transform import Rotation
+import pandas as pd
 from tqdm import tqdm
 
 from esekf_config import (
@@ -26,7 +25,7 @@ from esekf_config import (
     SCENE_VIDEO_FILE_NAME,
     SCENE_VIDEO_TIMESTAMPS_FILE_NAME,
 )
-from modules.definitions.constants import C_FROM_OPENCV
+from modules.face_pose import load_neon_calibration, pose_in_camera_frame
 from modules.recording_selection import (
     find_recording_dirs,
     prompt_recording_selection,
@@ -84,13 +83,6 @@ def main():
     face_model_points = load_landmark_vertices()
     mediapipe_3D_object_points = np.array(face_model_points[LANDMARK_INDICES[:, 1]])
 
-    output_csv_path = (
-        OUTPUT_DIR
-        / selected_recording_dir.name
-        / section_file_name(FACE_DETECTIONS_FILE_NAME, section_length_seconds)
-    )
-    output_csv_path.parent.mkdir(parents=True, exist_ok=True)
-
     video = cv2.VideoCapture(str(video_path))
     if not video.isOpened():
         raise FileNotFoundError(video_path)
@@ -118,63 +110,71 @@ def main():
             detect_pixel_level=320,
         )
         progress_bar = tqdm(total=frames_to_process, unit=" frame")
-        with open(output_csv_path, "w", newline="") as csv_file:
-            csv_writer = csv.writer(csv_file)
-            csv_writer.writerow(CSV_HEADER)
+        # one row per detected face, written to the CSV at the end
+        face_rows = []
 
-            frame_index = 0
-            while frame_index < frames_to_process:
-                frame_reading_start = time.perf_counter()
-                frame_was_read, image = video.read()
-                if not frame_was_read:
-                    break
-                frame_reading_times.append(time.perf_counter() - frame_reading_start)
+        frame_index = 0
+        while frame_index < frames_to_process:
+            frame_reading_start = time.perf_counter()
+            frame_was_read, image = video.read()
+            if not frame_was_read:
+                break
+            frame_reading_times.append(time.perf_counter() - frame_reading_start)
 
-                detection_start = time.perf_counter()
-                faces = session.face_detection(image)
-                detection_times.append(time.perf_counter() - detection_start)
+            detection_start = time.perf_counter()
+            faces = session.face_detection(image)
+            detection_times.append(time.perf_counter() - detection_start)
 
-                # for solvePnP, same 3D coords for all faces
-                for face_index, face in enumerate(faces):
-                    face_pose_start = time.perf_counter()
-                    dense_points = session.get_face_dense_landmark(face)
+            # for solvePnP, same 3D coords for all faces
+            for face_index, face in enumerate(faces):
+                face_pose_start = time.perf_counter()
+                dense_points = session.get_face_dense_landmark(face)
 
-                    inspire_face_2D_image_points = np.array(
-                        dense_points[LANDMARK_INDICES[:, 0]]
-                    )
-                    success, rotation_vector, translation_vector = cv2.solvePnP(
-                        mediapipe_3D_object_points,
-                        inspire_face_2D_image_points,
-                        camera_matrix,
-                        distortion_coefficients,
-                        flags=cv2.SOLVEPNP_SQPNP,
-                    )
-                    if not success:
-                        face_pose_times.append(time.perf_counter() - face_pose_start)
-                        progress_bar.write(f"frame {frame_index}: solvePnP failed")
-                        continue
-
-                    # pose in our camera frame C -> one CSV row
-                    nose_tip_position, orientation_quaternion = pose_in_camera_frame(
-                        rotation_vector, translation_vector
-                    )
+                inspire_face_2D_image_points = np.array(
+                    dense_points[LANDMARK_INDICES[:, 0]]
+                )
+                success, rotation_vector, translation_vector = cv2.solvePnP(
+                    mediapipe_3D_object_points,
+                    inspire_face_2D_image_points,
+                    camera_matrix,
+                    distortion_coefficients,
+                    flags=cv2.SOLVEPNP_SQPNP,
+                )
+                if not success:
                     face_pose_times.append(time.perf_counter() - face_pose_start)
+                    progress_bar.write(f"frame {frame_index}: solvePnP failed")
+                    continue
 
-                    csv_writer.writerow(
-                        [
-                            frame_index,
-                            frame_timestamps[frame_index],
-                            face_index,
-                            *face.location,
-                            *nose_tip_position,
-                            *orientation_quaternion,
-                        ]
-                    )
+                # pose in our camera frame C -> one CSV row
+                nose_tip_position, orientation_quaternion = pose_in_camera_frame(
+                    rotation_vector, translation_vector
+                )
+                face_pose_times.append(time.perf_counter() - face_pose_start)
 
-                frame_index += 1
-                progress_bar.update(1)
+                face_rows.append(
+                    [
+                        frame_index,
+                        frame_timestamps[frame_index],
+                        face_index,
+                        *face.location,
+                        *nose_tip_position,
+                        *orientation_quaternion,
+                    ]
+                )
+
+            frame_index += 1
+            progress_bar.update(1)
 
         progress_bar.close()
+
+        # write all collected faces at once, only after the whole section is processed
+        output_csv_path = (
+            OUTPUT_DIR
+            / selected_recording_dir.name
+            / section_file_name(FACE_DETECTIONS_FILE_NAME, section_length_seconds)
+        )
+        output_csv_path.parent.mkdir(parents=True, exist_ok=True)
+        pd.DataFrame(face_rows, columns=CSV_HEADER).to_csv(output_csv_path, index=False)
         print(f"frames 0..{frame_index - 1} -> {output_csv_path}")
         print_timing_summary(frame_reading_times, detection_times, face_pose_times)
 
@@ -186,20 +186,8 @@ def main():
 
 
 # ---------------------------------------------------------------------------
-# loading calibration and face model
+# loading the face model
 # ---------------------------------------------------------------------------
-
-
-def load_neon_calibration(calibration_path):
-    """
-    calibration.bin layout (Neon): 1 byte version, 6 bytes serial number,
-    9 float64 scene camera matrix, 8 float64 distortion coefficients
-    (k1 k2 p1 p2 k3 k4 k5 k6), then the eye camera values (not needed here)
-    """
-    raw_bytes = np.fromfile(calibration_path, dtype=np.uint8)
-    camera_matrix = np.frombuffer(raw_bytes[7:79].tobytes(), dtype="<f8").reshape(3, 3)
-    distortion_coefficients = np.frombuffer(raw_bytes[79:143].tobytes(), dtype="<f8")
-    return camera_matrix, distortion_coefficients
 
 
 def load_landmark_vertices() -> np.ndarray:
@@ -225,22 +213,6 @@ def load_landmark_vertices() -> np.ndarray:
         ]
     )
     return face_model_points
-
-
-# ---------------------------------------------------------------------------
-# pose conversion
-# ---------------------------------------------------------------------------
-
-
-def pose_in_camera_frame(rotation_vector, translation_vector):
-    rotation_matrix, _ = cv2.Rodrigues(rotation_vector)
-    rotation_camera_from_face = C_FROM_OPENCV @ rotation_matrix
-    nose_tip_position = C_FROM_OPENCV @ translation_vector.ravel()  # metres
-    # scalar first (qw, qx, qy, qz), like in the ESEKF
-    orientation_quaternion = Rotation.from_matrix(rotation_camera_from_face).as_quat(
-        scalar_first=True
-    )
-    return nose_tip_position, orientation_quaternion
 
 
 # ---------------------------------------------------------------------------
