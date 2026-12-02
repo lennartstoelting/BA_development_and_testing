@@ -19,7 +19,11 @@ from esekf_config import (
     RECORDINGS_DIR,
     SCENE_VIDEO_FILE_NAME,
 )
-from modules.definitions.constants import C_FROM_OPENCV, FACING_CAMERA
+from modules.definitions.constants import (
+    C_FROM_OPENCV,
+    FACE_DETECTION_CONFIDENCE_THRESHOLD,
+    FACING_CAMERA,
+)
 from modules.face_pose import load_neon_calibration, pose_in_opencv_frame
 from modules.recording_selection import (
     find_recording_dirs,
@@ -77,9 +81,12 @@ def main():
                 break
 
             # frames without a face have no CSV row -> empty list
-            for face_box, nose_tip_position, orientation_quaternion in poses_per_frame.get(
-                frame_index, []
-            ):
+            for (
+                face_box,
+                confidence,
+                nose_tip_position,
+                orientation_quaternion,
+            ) in poses_per_frame.get(frame_index, []):
                 # back from our camera frame C to OpenCV (inverse of pose_in_camera_frame)
                 rotation_vector, translation_vector = pose_in_opencv_frame(
                     nose_tip_position, orientation_quaternion
@@ -92,7 +99,10 @@ def main():
                     camera_matrix,
                     distortion_coefficients,
                 )
-                draw_solvePnP_info(image, face_box, rotation_vector, translation_vector)
+                draw_confidence_box(image, face_box, confidence)
+                draw_solvePnP_info(
+                    image, face_box, confidence, rotation_vector, translation_vector
+                )
 
             output_video.write(image)
             frame_index += 1
@@ -107,14 +117,14 @@ def main():
 
 
 def group_poses_by_frame(face_detections):
-    """{frame_index: [(face_box, nose_tip_position, orientation_quaternion), ...]}"""
+    """{frame_index: [(face_box, confidence, nose_tip_position, orientation_quaternion), ...]}"""
     poses_per_frame = {}
     for row in face_detections.itertuples(index=False):
         face_box = [int(row.box_x1), int(row.box_y1), int(row.box_x2), int(row.box_y2)]
         nose_tip_position = np.array([row.px, row.py, row.pz])
         orientation_quaternion = np.array([row.qw, row.qx, row.qy, row.qz])
         poses_per_frame.setdefault(int(row.frame_index), []).append(
-            (face_box, nose_tip_position, orientation_quaternion)
+            (face_box, row.confidence, nose_tip_position, orientation_quaternion)
         )
     return poses_per_frame
 
@@ -152,7 +162,33 @@ def draw_solvePnP_axes(
     cv2.line(image, origin, tuple(axis_points_image[3]), (255, 0, 0), 3)
 
 
-def draw_solvePnP_info(image, face_box, rotation_vector, translation_vector):
+def draw_confidence_box(image, face_box, confidence, color=(0, 255, 0), thickness=3):
+    """
+    bounding box with an opacity relative to the detection confidence:
+    the threshold (lowest possible confidence) is invisible, 1.0 is fully opaque
+    """
+    opacity = (confidence - FACE_DETECTION_CONFIDENCE_THRESHOLD) / (
+        1 - FACE_DETECTION_CONFIDENCE_THRESHOLD
+    )
+    opacity = float(np.clip(opacity, 0, 1))
+
+    # only blend the region around the box (faster than blending the whole frame),
+    # boxes at the image border can reach outside the image, so clip them
+    height, width = image.shape[:2]
+    x1, y1, x2, y2 = face_box
+    left = max(min(x1, x2) - thickness, 0)
+    top = max(min(y1, y2) - thickness, 0)
+    right = min(max(x1, x2) + thickness, width)
+    bottom = min(max(y1, y2) + thickness, height)
+    if left >= right or top >= bottom:
+        return
+    region = image[top:bottom, left:right]
+    box_layer = region.copy()
+    cv2.rectangle(box_layer, (x1 - left, y1 - top), (x2 - left, y2 - top), color, thickness)
+    cv2.addWeighted(box_layer, opacity, region, 1 - opacity, 0, dst=region)
+
+
+def draw_solvePnP_info(image, face_box, confidence, rotation_vector, translation_vector):
     x1, y1, x2, y2 = face_box
 
     # Pose in our camera frame C
@@ -172,6 +208,7 @@ def draw_solvePnP_info(image, face_box, rotation_vector, translation_vector):
         f"p = ({nose_tip_position[0]:.2f}, {nose_tip_position[1]:.2f}, {nose_tip_position[2]:.2f}) m",
         f"d = {distance:.2f} m",
         f"yaw {yaw:.0f}  pitch {pitch:.0f}  roll {roll:.0f} deg",
+        f"confidence {confidence:.2f}",
     ]
     for line_number, text in enumerate(text_lines):
         draw_boxed_text(image, text, (x1, y2 + 25 + 25 * line_number))

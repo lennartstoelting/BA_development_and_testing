@@ -25,6 +25,7 @@ from esekf_config import (
     SCENE_VIDEO_FILE_NAME,
     SCENE_VIDEO_TIMESTAMPS_FILE_NAME,
 )
+from modules.definitions.constants import FACE_DETECTION_CONFIDENCE_THRESHOLD
 from modules.face_pose import load_neon_calibration, pose_in_camera_frame
 from modules.recording_selection import (
     find_recording_dirs,
@@ -57,6 +58,7 @@ CSV_HEADER = [
     "box_y1",
     "box_x2",
     "box_y2",
+    "confidence",  # InspireFace detection confidence
     "px",
     "py",
     "pz",
@@ -109,6 +111,7 @@ def main():
             max_detect_num=10,
             detect_pixel_level=320,
         )
+        session.set_detection_confidence_threshold(FACE_DETECTION_CONFIDENCE_THRESHOLD)
         progress_bar = tqdm(total=frames_to_process, unit=" frame")
         # one row per detected face, written to the CSV at the end
         face_rows = []
@@ -157,6 +160,7 @@ def main():
                         frame_timestamps[frame_index],
                         face_index,
                         *face.location,
+                        face.detection_confidence,
                         *nose_tip_position,
                         *orientation_quaternion,
                     ]

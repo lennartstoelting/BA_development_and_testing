@@ -23,6 +23,9 @@ IMU_CAM_ROTATION = [np.cos(-np.deg2rad(102) / 2), np.sin(-np.deg2rad(102) / 2), 
 C_FROM_OPENCV = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], dtype=float)
 # orientation of a face looking straight back into the camera, expressed in C (= Rz(180°))
 FACING_CAMERA = np.diag([-1.0, -1.0, 1.0])
+# InspireFace face detection: faces with a confidence <= this are dropped by the detector
+# (InspireFace default is 0.5, set explicitly in run_face_detection.py)
+FACE_DETECTION_CONFIDENCE_THRESHOLD = 0.5
 
 # length of timewindow at the start for imu calibration in seconds
 CALIBRATION_DT = 3
