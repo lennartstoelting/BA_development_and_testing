@@ -22,7 +22,8 @@ INSPIREFACE_MODEL_DIR = Path(
 # (out/<recording name>/) for everything that belongs to that recording
 OUTPUT_DIR = PROJECT_ROOT / "out"
 FILTER_FUNCS_DIR = OUTPUT_DIR / "filter_funcs"
-FILTER_HISTORY_FILE_NAME = "filter_history.csv"
+IMU_HISTORY_FILE_NAME = "imu_history.csv"
+SPEAKER_HISTORY_FILE_NAME = "speaker_history.csv"
 FACE_DETECTIONS_FILE_NAME = "face_detections.csv"
 
 # dilled functions, discrete time (used by the filter) and continuous time (observability)

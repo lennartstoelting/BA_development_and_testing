@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from modules.definitions.constants import CALIBRATION_DT, GRAVITY_CONSTANT, g2ms2
-from modules.definitions.filter_defs import LEN_X_S, MeasurementType, get_def
+from modules.definitions.filter_defs import LEN_X_IMU, LEN_X_S, MeasurementType, get_def
 from modules.definitions.helper_funcs import normalize_vector
 from modules.filter_runtime.matrix_assembly import (
     append_speaker_block,
@@ -62,7 +62,7 @@ class Filter:
         self.accel_calibration_buffer = []
         self.gyro_calibration_buffer = []
 
-        self.filter_history = []
+        self.imu_history = []
 
         # speaker registry: index in this list = index of the speaker block in x and P
         self._speakers = []
@@ -146,11 +146,11 @@ class Filter:
                 # print(f"\ntriggering correction step at sample {sample_index}")
                 self._correction_step(MeasurementType.GRAVITY, accel_in_m_ss)
 
-        self.filter_history.append(
+        self.imu_history.append(
             np.hstack(
                 [
                     # fmt: off
-                    self.x.copy(),  # state
+                    self.x[:LEN_X_IMU].copy(),  # imu state only, speakers will get their own history
                     *[accel_in_m_ss, gyro_in_rad_s],  # raw imu sensor measurements (units converted)
                     *[accel_norm, ACCEL_STATIC_THRESHOLD],  # accel static check
                     *[gyro_norm, GYRO_STATIC_THRESHOLD],  # gyro static check

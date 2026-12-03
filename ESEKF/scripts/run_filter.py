@@ -16,7 +16,7 @@ from tqdm import tqdm
 from esekf_config import (
     DISCRETE_FILTER_FUNCS_FILE,
     FILTER_FUNCS_SOURCES,
-    FILTER_HISTORY_FILE_NAME,
+    IMU_HISTORY_FILE_NAME,
     OUTPUT_DIR,
     IMU_FILE_NAME,
     RECORDINGS_DIR,
@@ -83,15 +83,15 @@ def main():
     del timer
 
     # plot results
-    filter_history_file = (
+    imu_history_file = (
         OUTPUT_DIR
         / selected_recording_dir.name
-        / section_file_name(FILTER_HISTORY_FILE_NAME, section_length_seconds)
+        / section_file_name(IMU_HISTORY_FILE_NAME, section_length_seconds)
     )
-    save_filter_history(
-        esekf.filter_history, imu_data["timestamp [ns]"].to_numpy(), filter_history_file
+    save_imu_history(
+        esekf.imu_history, imu_data["timestamp [ns]"].to_numpy(), imu_history_file
     )
-    plot_filter_history(filter_history_file, selected_recording_dir.name)
+    plot_imu_history(imu_history_file, selected_recording_dir.name)
 
 
 # ---------------------------------------------------------------------------
@@ -132,7 +132,7 @@ def cut_to_section(imu_data, section_length_seconds):
 # ---------------------------------------------------------------------------
 
 
-def save_filter_history(history_array, imu_timestamps, filter_history_file):
+def save_imu_history(history_array, imu_timestamps, imu_history_file):
 
     print("\n ============\n")
     print(" saving filter results to csv...")
@@ -171,7 +171,6 @@ def save_filter_history(history_array, imu_timestamps, filter_history_file):
     df.insert(0, "timestamp_ns", imu_timestamps)
 
     # column order in the CSV: time, raw data and checks first, state last
-    # (the state grows at the back when speakers are added)
     df = df[
         [
             "timestamp_ns",
@@ -183,11 +182,11 @@ def save_filter_history(history_array, imu_timestamps, filter_history_file):
             *state_columns,
         ]
     ]
-    filter_history_file.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(filter_history_file, index=False)
+    imu_history_file.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(imu_history_file, index=False)
 
 
-def plot_filter_history(filter_history_file, title):
+def plot_imu_history(imu_history_file, title):
 
     print("\n ============\n")
     print(" plotting filter results from csv (press q in plot window to exit)...")
@@ -226,7 +225,7 @@ def plot_filter_history(filter_history_file, title):
             "correction trigger accel and gyro norm",
             "orientation closeup",
         ):
-            plot_grid(filter_history_file, layout, f"file: {title}\n{name}")
+            plot_grid(imu_history_file, layout, f"file: {title}\n{name}")
 
 
 if __name__ == "__main__":

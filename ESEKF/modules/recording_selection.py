@@ -100,7 +100,7 @@ def prompt_section_length(default_length_seconds=60):
 
 
 def section_file_name(file_name, section_length_seconds):
-    """filter_history.csv + 60 -> filter_history_60s.csv, whole recording (None) keeps the name"""
+    """imu_history.csv + 60 -> imu_history_60s.csv, whole recording (None) keeps the name"""
     if section_length_seconds is None:
         return file_name
     stem, extension = file_name.rsplit(".", 1)
