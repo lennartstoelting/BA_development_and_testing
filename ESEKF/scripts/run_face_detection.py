@@ -1,6 +1,7 @@
 """
-Face detection on the Neon scene video of one recording:
-InspireFace (dense landmarks) + solvePnP against the MediaPipe canonical face model
+Face detection on the Neon scene video of one recording, frame by frame with
+FaceDetector (modules/detect_faces_from_frame.py: InspireFace dense landmarks + solvePnP
+against the MediaPipe canonical face model)
 -> position p and orientation q of every face in the camera frame (OpenCV: x right, y down,
 z forward), one CSV row per face,
 saved to out/<recording name>/face_detections.csv
@@ -11,7 +12,6 @@ The original video is only read, never written.
 import time
 
 import cv2
-import inspireface as isf
 import numpy as np
 import pandas as pd
 from tqdm import tqdm
@@ -19,35 +19,17 @@ from tqdm import tqdm
 from esekf_config import (
     CALIBRATION_FILE_NAME,
     FACE_DETECTIONS_FILE_NAME,
-    FACE_MODEL_FILE,
-    INSPIREFACE_MODEL_DIR,
     OUTPUT_DIR,
     RECORDINGS_DIR,
     SCENE_VIDEO_FILE_NAME,
     SCENE_VIDEO_TIMESTAMPS_FILE_NAME,
 )
-from modules.definitions.constants import FACE_DETECTION_CONFIDENCE_THRESHOLD
-from modules.face_pose import load_neon_calibration, pose_in_camera_frame
+from modules.detect_faces_from_frame import FaceDetector
 from modules.recording_selection import (
     find_recording_dirs,
     prompt_recording_selection,
     prompt_section_length,
     section_file_name,
-)
-
-# [InspireFace index (2D image), MediaPipe index (3D model)]
-LANDMARK_INDICES = np.array(
-    [
-        [100, 4],  # nose_tip
-        [101, 168],  # nose_bridge
-        [51, 33],  # right_eye_outer
-        [59, 263],  # left_eye_outer
-        [33, 46],  # right_eyebrow_outer
-        [42, 276],  # left_eyebrow_outer
-        [32, 234],  # right_jaw_top
-        [0, 454],  # left_jaw_top
-        [16, 152],  # chin
-    ]
 )
 
 CSV_HEADER = [
@@ -80,11 +62,6 @@ def main():
     frame_timestamps = np.fromfile(
         selected_recording_dir / SCENE_VIDEO_TIMESTAMPS_FILE_NAME, dtype="<i8"
     )
-    camera_matrix, distortion_coefficients = load_neon_calibration(
-        selected_recording_dir / CALIBRATION_FILE_NAME
-    )
-    face_model_points = load_landmark_vertices()
-    mediapipe_3D_object_points = np.array(face_model_points[LANDMARK_INDICES[:, 1]])
 
     video = cv2.VideoCapture(str(video_path))
     if not video.isOpened():
@@ -102,75 +79,44 @@ def main():
     detection_times = []  # per frame: InspireFace face_detection
     face_pose_times = []  # per face: landmarks + solvePnP + p/q
 
-    isf.set_logging_level(isf.HF_LOG_ERROR)
-    isf.launch(resource_path=str(INSPIREFACE_MODEL_DIR))
-    session = None
     try:
-        session = isf.InspireFaceSession(
-            isf.HF_ENABLE_FACE_POSE,
-            isf.HF_DETECT_MODE_ALWAYS_DETECT,
-            max_detect_num=10,
-            detect_pixel_level=320,
-        )
-        session.set_detection_confidence_threshold(FACE_DETECTION_CONFIDENCE_THRESHOLD)
-        progress_bar = tqdm(total=frames_to_process, unit=" frame")
-        # one row per detected face, written to the CSV at the end
-        face_rows = []
+        with FaceDetector(selected_recording_dir / CALIBRATION_FILE_NAME) as detector:
+            progress_bar = tqdm(total=frames_to_process, unit=" frame")
+            # one row per detected face, written to the CSV at the end
+            face_rows = []
 
-        frame_index = 0
-        while frame_index < frames_to_process:
-            frame_reading_start = time.perf_counter()
-            frame_was_read, image = video.read()
-            if not frame_was_read:
-                break
-            frame_reading_times.append(time.perf_counter() - frame_reading_start)
+            frame_index = 0
+            while frame_index < frames_to_process:
+                frame_reading_start = time.perf_counter()
+                frame_was_read, image = video.read()
+                if not frame_was_read:
+                    break
+                frame_reading_times.append(time.perf_counter() - frame_reading_start)
 
-            detection_start = time.perf_counter()
-            faces = session.face_detection(image)
-            detection_times.append(time.perf_counter() - detection_start)
-
-            # for solvePnP, same 3D coords for all faces
-            for face_index, face in enumerate(faces):
-                face_pose_start = time.perf_counter()
-                dense_points = session.get_face_dense_landmark(face)
-
-                inspire_face_2D_image_points = np.array(
-                    dense_points[LANDMARK_INDICES[:, 0]]
-                )
-                success, rotation_vector, translation_vector = cv2.solvePnP(
-                    mediapipe_3D_object_points,
-                    inspire_face_2D_image_points,
-                    camera_matrix,
-                    distortion_coefficients,
-                    flags=cv2.SOLVEPNP_SQPNP,
-                )
-                if not success:
-                    face_pose_times.append(time.perf_counter() - face_pose_start)
+                faces = detector.detect(image)
+                detection_times.append(detector.last_detection_time)
+                face_pose_times.extend(detector.last_face_pose_times)
+                for _ in detector.last_failed_face_indices:
                     progress_bar.write(f"frame {frame_index}: solvePnP failed")
-                    continue
 
-                # pose in the camera frame (OpenCV) -> one CSV row
-                nose_tip_position, orientation_quaternion = pose_in_camera_frame(
-                    rotation_vector, translation_vector
-                )
-                face_pose_times.append(time.perf_counter() - face_pose_start)
+                # pose in the camera frame (OpenCV) -> one CSV row per face
+                for face in faces:
+                    face_rows.append(
+                        [
+                            frame_index,
+                            frame_timestamps[frame_index],
+                            face.face_index,
+                            *face.box,
+                            face.confidence,
+                            *face.position,
+                            *face.orientation,
+                        ]
+                    )
 
-                face_rows.append(
-                    [
-                        frame_index,
-                        frame_timestamps[frame_index],
-                        face_index,
-                        *face.location,
-                        face.detection_confidence,
-                        *nose_tip_position,
-                        *orientation_quaternion,
-                    ]
-                )
+                frame_index += 1
+                progress_bar.update(1)
 
-            frame_index += 1
-            progress_bar.update(1)
-
-        progress_bar.close()
+            progress_bar.close()
 
         # write all collected faces at once, only after the whole section is processed
         output_csv_path = (
@@ -185,39 +131,6 @@ def main():
 
     finally:
         video.release()
-        if session is not None:
-            session.release()
-        isf.terminate()
-
-
-# ---------------------------------------------------------------------------
-# loading the face model
-# ---------------------------------------------------------------------------
-
-
-def load_landmark_vertices() -> np.ndarray:
-    mediapipe_vertices = []
-    with open(FACE_MODEL_FILE) as obj_file:
-        for line in obj_file:
-            # example of one vertex line: v 3.208229 3.223926 4.115822
-            if not line.startswith("v "):
-                continue
-            coords = [float(value) for value in line.split()[1:4]]
-            mediapipe_vertices.append(coords)
-    mediapipe_vertices = np.array(mediapipe_vertices)
-
-    # MediaPipe canonical face model (468 points): x = face's left, y = up, z = forward, unit is cm
-    # My application: x = face's right, y = forward, z = up, unit is m)
-    # also move all points over so (0,0,0) is on the nose tip
-    nose_tip = mediapipe_vertices[LANDMARK_INDICES[0][1]]
-    face_model_points = 0.01 * np.column_stack(
-        [
-            -(mediapipe_vertices[:, 0] - nose_tip[0]),
-            mediapipe_vertices[:, 2] - nose_tip[2],
-            mediapipe_vertices[:, 1] - nose_tip[1],
-        ]
-    )
-    return face_model_points
 
 
 # ---------------------------------------------------------------------------
