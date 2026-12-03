@@ -2,9 +2,15 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from modules.definitions.constants import CALIBRATION_DT, GRAVITY_CONSTANT, g2ms2
+from modules.definitions.constants import (
+    CALIBRATION_DT,
+    GRAVITY_CONSTANT,
+    SPEAKER_CONFIRMATION_UPDATES,
+    g2ms2,
+)
 from modules.definitions.filter_defs import LEN_X_IMU, LEN_X_S, MeasurementType, get_def
 from modules.definitions.helper_funcs import normalize_vector
+from modules.filter_runtime.face_assignment import assign_faces_to_speakers
 from modules.filter_runtime.matrix_assembly import (
     append_speaker_block,
     build_F,
@@ -12,6 +18,7 @@ from modules.filter_runtime.matrix_assembly import (
     build_JQJ_T,
     build_P0,
     build_W,
+    evaluate,
     inject_error,
     number_of_speakers,
     predict_measurement,
@@ -31,6 +38,7 @@ class SpeakerEntry:
     created_time: float  # seconds, same clock as current_time
     last_seen_time: float
     number_of_updates: int = 0  # face corrections applied to this speaker
+    confirmed: bool = False  # True after SPEAKER_CONFIRMATION_UPDATES face corrections
 
 
 class Filter:
@@ -50,9 +58,13 @@ class Filter:
         self.q_slice = get_def("imu orientation")["slice"]
         self.a_b_slice = get_def("imu accel bias")["slice"]
         self.omega_b_slice = get_def("imu gyro bias")["slice"]
-        # position part of a face measurement (y_face = [y_p_s; y_q_s]), also valid for h_face
+        # parts of a face measurement (y_face = [y_p_s; y_q_s]), same layout as h_face
+        # and as the output of face_cam_to_world ([p_s; q_s], world frame)
         self.face_position_slice = get_def(
             "measured speaker position relative to camera"
+        )["slice"]
+        self.face_orientation_slice = get_def(
+            "measured speaker orientation relative to camera"
         )["slice"]
 
         self.P = build_P0(0)
@@ -81,14 +93,26 @@ class Filter:
     # speaker registry
     # ---------------------------------------------------------------------------
 
-    def add_speaker(self, p_global, q_global):
+    def add_speaker(self, face):
         """
-        appends a new speaker to x, P and the registry at the same time,
+        new speaker from one detected face: camera -> world with face_cam_to_world,
+        then appended to x, P and the registry at the same time,
         velocity starts at zero, P gets a new 9x9 block without cross covariances
         """
+        speaker_pose_global = evaluate(
+            self.filter_funcs,
+            "face_cam_to_world",
+            x_imu=self.x[:LEN_X_IMU],
+            y_face=self._concat_face_pos_and_quat(face),
+        ).flatten()  # [p_s; q_s], world frame
+
         x_s_init = np.zeros(LEN_X_S)
-        x_s_init[get_def("speaker position")["slice"]] = p_global
-        x_s_init[get_def("speaker orientation")["slice"]] = normalize_vector(q_global)
+        x_s_init[get_def("speaker position")["slice"]] = speaker_pose_global[
+            self.face_position_slice
+        ]
+        x_s_init[get_def("speaker orientation")["slice"]] = normalize_vector(
+            speaker_pose_global[self.face_orientation_slice]
+        )
 
         self.x, self.P = append_speaker_block(self.x, x_s_init, self.P)
 
@@ -106,6 +130,8 @@ class Filter:
         entry = self._speakers[speaker_index]
         entry.last_seen_time = self.current_time
         entry.number_of_updates += 1
+        if entry.number_of_updates >= SPEAKER_CONFIRMATION_UPDATES:
+            entry.confirmed = True
 
     # ---------------------------------------------------------------------------
     # data assignment preparation
@@ -124,6 +150,9 @@ class Filter:
         ]
         return np.array(predicted_positions).reshape(-1, 3)
 
+    def _concat_face_pos_and_quat(self, face):
+        return np.concatenate([face.position, face.orientation])
+
     # ---------------------------------------------------------------------------
     # processing one sample at a time
     # ---------------------------------------------------------------------------
@@ -135,12 +164,6 @@ class Filter:
         # None if there was no frame (not used yet)
         # prepare all inputs
         timestamp = data_row["timestamp [ns]"] / 1e9
-
-        neon_orientation_estimate = [
-            data_row["roll [deg]"],
-            data_row["pitch [deg]"],
-            data_row["yaw [deg]"],
-        ]
 
         # fmt: off
         accel_in_g = np.array([data_row[f"acceleration {i} [g]"] for i in ["x", "y", "z"]])
@@ -170,6 +193,32 @@ class Filter:
             if imu_static:
                 # print(f"\ntriggering correction step at sample {sample_index}")
                 self._correction_step(MeasurementType.GRAVITY, accel_in_m_ss)
+
+            if faces:  # None (no frame) and [] (frame without faces) both skip
+                measured_positions = np.array([face.position for face in faces])
+                pairs = assign_faces_to_speakers(
+                    measured_positions, self._predicted_speaker_positions_in_camera()
+                )
+
+                # paired faces: one face correction per pair, sequentially
+                for face_index, speaker_index in pairs:
+                    self._correction_step(
+                        MeasurementType.FACE,
+                        self._concat_face_pos_and_quat(faces[face_index]),
+                        speaker_index,
+                    )
+
+                # unpaired faces become new speakers, after the corrections (imu pose already updated)
+                paired_face_indices = {face_index for face_index, _ in pairs}
+                for face_index, face in enumerate(faces):
+                    if face_index not in paired_face_indices:
+                        self.add_speaker(face)
+
+        neon_orientation_estimate = [
+            data_row["roll [deg]"],
+            data_row["pitch [deg]"],
+            data_row["yaw [deg]"],
+        ]
 
         self.imu_history.append(
             np.hstack(

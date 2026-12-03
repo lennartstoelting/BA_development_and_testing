@@ -31,6 +31,8 @@ FACING_CAMERA = C_FROM_OPENCV.T @ np.diag([-1.0, -1.0, 1.0])
 FACE_DETECTION_CONFIDENCE_THRESHOLD = 0.5
 # data assignment: detected faces and speakers further apart than this are never paired (m)
 ASSIGNMENT_DISTANCE_THRESHOLD = 0.5
+# a speaker counts as confirmed after this many face corrections
+SPEAKER_CONFIRMATION_UPDATES = 3
 
 # length of timewindow at the start for imu calibration in seconds
 CALIBRATION_DT = 3
