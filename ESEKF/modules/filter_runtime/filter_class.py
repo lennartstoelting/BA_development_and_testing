@@ -50,6 +50,10 @@ class Filter:
         self.q_slice = get_def("imu orientation")["slice"]
         self.a_b_slice = get_def("imu accel bias")["slice"]
         self.omega_b_slice = get_def("imu gyro bias")["slice"]
+        # position part of a face measurement (y_face = [y_p_s; y_q_s]), also valid for h_face
+        self.face_position_slice = get_def(
+            "measured speaker position relative to camera"
+        )["slice"]
 
         self.P = build_P0(0)
 
@@ -102,6 +106,23 @@ class Filter:
         entry = self._speakers[speaker_index]
         entry.last_seen_time = self.current_time
         entry.number_of_updates += 1
+
+    # ---------------------------------------------------------------------------
+    # data assignment preparation
+    # ---------------------------------------------------------------------------
+
+    def _predicted_speaker_positions_in_camera(self):
+        """
+        p_s^h of every speaker in the state, i.e. the position part of h_face,
+        returns an N x 3 array (camera frame, OpenCV), N = 0 gives shape (0, 3)
+        """
+        predicted_positions = [
+            predict_measurement(
+                self.filter_funcs, MeasurementType.FACE, self.x, speaker_index
+            )[self.face_position_slice]
+            for speaker_index in range(len(self._speakers))
+        ]
+        return np.array(predicted_positions).reshape(-1, 3)
 
     # ---------------------------------------------------------------------------
     # processing one sample at a time
