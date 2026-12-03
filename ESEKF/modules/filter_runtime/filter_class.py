@@ -8,7 +8,13 @@ from modules.definitions.constants import (
     SPEAKER_CONFIRMATION,
     g2ms2,
 )
-from modules.definitions.filter_defs import LEN_X_IMU, LEN_X_S, MeasurementType, get_def
+from modules.definitions.filter_defs import (
+    LEN_DELTA_X_IMU,
+    LEN_X_IMU,
+    LEN_X_S,
+    MeasurementType,
+    get_def,
+)
 from modules.definitions.helper_funcs import normalize_vector
 from modules.filter_runtime.face_assignment import assign_faces_to_speakers
 from modules.filter_runtime.matrix_assembly import (
@@ -254,7 +260,7 @@ class Filter:
                     *[accel_in_m_ss, gyro_in_rad_s],  # raw imu sensor measurements (units converted)
                     *[accel_norm, ACCEL_STATIC_THRESHOLD],  # accel static check
                     *[gyro_norm, GYRO_STATIC_THRESHOLD],  # gyro static check
-                    np.linalg.slogdet(self.P)[1],  # det P
+                    np.linalg.slogdet(self.P[:LEN_DELTA_X_IMU, :LEN_DELTA_X_IMU])[1],  # log det of the imu block of P
                     neon_orientation_estimate,  # neon glasses orientation estimate
                     self.elapsed_time,
                     # fmt: on
