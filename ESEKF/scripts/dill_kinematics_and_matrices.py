@@ -158,9 +158,6 @@ def derive_measurement_expressions():
     """all sympy expressions, keyed by the function var in MEASUREMENT_FUNCS"""
 
     # face detection of one speaker (position + orientation relative to camera)
-    # TODO: p_h_s uses R(q) instead of R(q).T (check in speaker_kinematics_sym.py,
-    #       same question for R(imu_cam_rotation)). Only the definition there
-    #       has to change, this derivation stays the same.
     x_imu_s = sym.Matrix.vstack(x_imu, x_s)
     delta_x_imu_s = sym.Matrix.vstack(delta_x_imu, delta_x_s)
     x_imu_s_true = sym.Matrix.vstack(x_imu_true, x_s_true)
