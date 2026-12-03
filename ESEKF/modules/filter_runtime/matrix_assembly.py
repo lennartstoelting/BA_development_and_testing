@@ -161,6 +161,21 @@ def append_speaker_block(x, x_s_init, P, P_s_init=P0_SPEAKER):
     return np.concatenate([x, x_s_init]), block_diag(P, P_s_init)
 
 
+def remove_speaker_block(x, P, speaker_index):
+    """
+    removes one speaker from the state, the opposite of append_speaker_block,
+    speakers behind it move one block forward (their index decreases by one)
+    """
+    nominal_start = LEN_X_IMU + speaker_index * LEN_X_S
+    nominal_indices = np.arange(nominal_start, nominal_start + LEN_X_S)
+    error_slice = speaker_error_slice(speaker_index)
+    error_indices = np.arange(error_slice.start, error_slice.stop)
+
+    x = np.delete(x, nominal_indices)
+    P = np.delete(np.delete(P, error_indices, axis=0), error_indices, axis=1)
+    return x, P
+
+
 def build_JQJ_T(funcs, number_of_speakers: int):
     J_imu = evaluate(funcs, "J_imu")
     J_s = evaluate(funcs, "J_s")

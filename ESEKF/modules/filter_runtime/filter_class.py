@@ -5,7 +5,7 @@ import numpy as np
 from modules.definitions.constants import (
     CALIBRATION_DT,
     GRAVITY_CONSTANT,
-    SPEAKER_CONFIRMATION_UPDATES,
+    SPEAKER_CONFIRMATION,
     g2ms2,
 )
 from modules.definitions.filter_defs import LEN_X_IMU, LEN_X_S, MeasurementType, get_def
@@ -23,6 +23,7 @@ from modules.filter_runtime.matrix_assembly import (
     number_of_speakers,
     predict_measurement,
     predict_nominal_state,
+    remove_speaker_block,
     residual,
 )
 
@@ -37,8 +38,9 @@ class SpeakerEntry:
     speaker_id: int  # running number, never reused
     created_time: float  # seconds, same clock as current_time
     last_seen_time: float
-    number_of_updates: int = 0  # face corrections applied to this speaker
-    confirmed: bool = False  # True after SPEAKER_CONFIRMATION_UPDATES face corrections
+    updates_received: int = 0  # face corrections applied to this speaker
+    confirmed: bool = False  # True after enough updates, see SPEAKER_CONFIRMATION
+    frames_processed_since_created: int = 0  # video frames processed since this speaker was added
 
 
 class Filter:
@@ -126,11 +128,19 @@ class Filter:
         self._next_speaker_id += 1
         return len(self._speakers) - 1  # index of the new speaker
 
+    def remove_speaker(self, speaker_index):
+        """
+        removes a speaker from x, P and the registry at the same time,
+        speakers behind it move one index forward (speaker_id stays the same)
+        """
+        self.x, self.P = remove_speaker_block(self.x, self.P, speaker_index)
+        del self._speakers[speaker_index]
+
     def _mark_speaker_seen(self, speaker_index):
         entry = self._speakers[speaker_index]
         entry.last_seen_time = self.current_time
-        entry.number_of_updates += 1
-        if entry.number_of_updates >= SPEAKER_CONFIRMATION_UPDATES:
+        entry.updates_received += 1
+        if entry.updates_received >= SPEAKER_CONFIRMATION["required updates"]:
             entry.confirmed = True
 
     # ---------------------------------------------------------------------------
@@ -194,6 +204,11 @@ class Filter:
                 # print(f"\ntriggering correction step at sample {sample_index}")
                 self._correction_step(MeasurementType.GRAVITY, accel_in_m_ss)
 
+            if faces is not None:  # a video frame arrived, with or without faces
+                # every speaker known before this frame had one more chance to be detected
+                for entry in self._speakers:
+                    entry.frames_processed_since_created += 1
+
             if faces:  # None (no frame) and [] (frame without faces) both skip
                 measured_positions = np.array([face.position for face in faces])
                 pairs = assign_faces_to_speakers(
@@ -213,6 +228,17 @@ class Filter:
                 for face_index, face in enumerate(faces):
                     if face_index not in paired_face_indices:
                         self.add_speaker(face)
+
+            if faces is not None:
+                # tentative speakers that were not confirmed in time are removed,
+                # from back to front so the indices of the remaining ones stay valid
+                for speaker_index in reversed(range(len(self._speakers))):
+                    entry = self._speakers[speaker_index]
+                    if (
+                        not entry.confirmed
+                        and entry.frames_processed_since_created >= SPEAKER_CONFIRMATION["within frames"]
+                    ):
+                        self.remove_speaker(speaker_index)
 
         neon_orientation_estimate = [
             data_row["roll [deg]"],
