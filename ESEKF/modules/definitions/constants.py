@@ -29,6 +29,8 @@ FACING_CAMERA = C_FROM_OPENCV.T @ np.diag([-1.0, -1.0, 1.0])
 # InspireFace face detection: faces with a confidence <= this are dropped by the detector
 # (InspireFace default is 0.5, set explicitly in run_face_detection.py)
 FACE_DETECTION_CONFIDENCE_THRESHOLD = 0.5
+# data assignment: detected faces and speakers further apart than this are never paired (m)
+ASSIGNMENT_DISTANCE_THRESHOLD = 0.5
 
 # length of timewindow at the start for imu calibration in seconds
 CALIBRATION_DT = 3
