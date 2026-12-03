@@ -107,7 +107,10 @@ class Filter:
     # processing one sample at a time
     # ---------------------------------------------------------------------------
 
-    def process_imu_sample(self, data_row, sample_index, calibration_dt=CALIBRATION_DT):
+    def process_imu_sample(
+        self, data_row, sample_index, frame_index=None, calibration_dt=CALIBRATION_DT
+    ):
+        # frame_index: video frame since the last imu sample, None if there is none (not used yet)
         # prepare all inputs
         timestamp = data_row["timestamp [ns]"] / 1e9
 

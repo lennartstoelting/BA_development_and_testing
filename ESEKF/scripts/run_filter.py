@@ -10,6 +10,8 @@ This file should not contain any of the actual mathematical operations being per
 it's only the connection between processes
 """
 
+import cv2
+import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
@@ -20,6 +22,8 @@ from esekf_config import (
     OUTPUT_DIR,
     IMU_FILE_NAME,
     RECORDINGS_DIR,
+    SCENE_VIDEO_FILE_NAME,
+    SCENE_VIDEO_TIMESTAMPS_FILE_NAME,
 )
 from modules.definitions.filter_defs import get_def
 from modules.filter_runtime.filter_class import Filter
@@ -76,9 +80,56 @@ def main():
     filter_funcs = load_or_redill_filter_funcs()
     esekf = Filter(filter_funcs)
 
+    frame_timestamps = np.fromfile(
+        selected_recording_dir / SCENE_VIDEO_TIMESTAMPS_FILE_NAME, dtype="<i8"
+    )
+    video = cv2.VideoCapture(str(selected_recording_dir / SCENE_VIDEO_FILE_NAME))
+    if not video.isOpened():
+        raise FileNotFoundError(selected_recording_dir / SCENE_VIDEO_FILE_NAME)
+    # int64 ns, iterrows would turn them into floats and round them
+    imu_timestamps = imu_data["timestamp [ns]"].to_numpy()
+
     print("running filter...")
-    for index, row in tqdm(imu_data.iterrows(), total=len(imu_data), unit=" sample"):
-        esekf.process_imu_sample(row, index)
+    # two pointers: next imu sample and next video frame,
+    # the filter runs once per imu sample, a frame is applied with the next imu sample after it
+    imu_sample_index = 0
+    frame_index = 0
+    progress_bar = tqdm(total=len(imu_data), unit=" sample")
+    try:
+        while imu_sample_index < len(imu_data):
+            frame_is_due = (
+                frame_index < len(frame_timestamps)
+                and frame_timestamps[frame_index] <= imu_timestamps[imu_sample_index]
+            )
+
+            usable_frame_index = None
+            if frame_is_due:
+                video.grab()  # next frame, decoded only when needed
+                # frames during the imu calibration are not usable yet
+                if esekf.calibration_complete:
+                    usable_frame_index = frame_index
+                frame_index += 1
+
+                # a second frame before the same imu sample means a gap in the imu data
+                if (
+                    frame_index < len(frame_timestamps)
+                    and frame_timestamps[frame_index] <= imu_timestamps[imu_sample_index]
+                ):
+                    raise RuntimeError(
+                        f"more than one video frame before imu sample {imu_sample_index} "
+                        f"(frames {frame_index - 1} and {frame_index}), check the imu data for gaps"
+                    )
+
+            esekf.process_imu_sample(
+                imu_data.iloc[imu_sample_index],
+                imu_sample_index,
+                usable_frame_index,
+            )
+            imu_sample_index += 1
+            progress_bar.update(1)
+    finally:
+        progress_bar.close()
+        video.release()
     print(f"filter finished {timer.check()}")
     del timer
 
@@ -152,7 +203,12 @@ def save_imu_history(history_array, imu_timestamps, imu_history_file):
         for dim in get_def(comp["name"])["dims"]
     ]  # raw imu sensor measurements (units converted)
     neon_orientation_columns = ["neon_roll", "neon_pitch", "neon_yaw"]
-    static_check_columns = ["accel_norm", "accel_threshold", "gyro_norm", "gyro_threshold"]
+    static_check_columns = [
+        "accel_norm",
+        "accel_threshold",
+        "gyro_norm",
+        "gyro_threshold",
+    ]
 
     # column order of the history rows, as appended in Filter.process_imu_sample
     df = pd.DataFrame(
