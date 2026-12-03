@@ -41,7 +41,7 @@ from modules.definitions.helper_funcs import (
 
 
 class OutdatedFilterFuncsError(RuntimeError):
-    """the pkl was built from older versions of the source files (hash mismatch)"""
+    """if the pkl was built from older versions of the source files (hash mismatch)"""
 
 
 def load_filter_funcs(path, sources):
@@ -77,7 +77,9 @@ def _stacked(vector_name: str, key: str):
 
 # process noise covariance of the noise impulses (discrete time)
 Q_IMU = np.diag(_stacked("imu noise impulses (discrete time)", "noise variance"))
-Q_SPEAKER = np.diag(_stacked("speaker noise impulses (discrete time)", "noise variance"))
+Q_SPEAKER = np.diag(
+    _stacked("speaker noise impulses (discrete time)", "noise variance")
+)
 
 # initial error state covariance
 P0_IMU = np.diag(_stacked("imu error state", "initial variance"))
@@ -86,7 +88,9 @@ P0_SPEAKER = np.diag(_stacked("speaker error state", "initial variance"))
 # measurement noise covariance per measurement type
 W = {
     measurement_type.value: np.diag(
-        list(chain.from_iterable(get_def(var, "var")["noise variance"] for var in vars_))
+        list(
+            chain.from_iterable(get_def(var, "var")["noise variance"] for var in vars_)
+        )
     )
     for measurement_type, vars_ in MEASUREMENT_NOISE_COMPONENTS.items()
 }
@@ -149,9 +153,12 @@ def build_P0(number_of_speakers: int = 0):
     return stack_blocks(P0_IMU, P0_SPEAKER, number_of_speakers)
 
 
-def add_speaker(x, P, x_s_init):
-    """appends a new speaker to the state, without cross covariances (simplification)"""
-    return np.concatenate([x, x_s_init]), block_diag(P, P0_SPEAKER)
+def append_speaker_block(x, x_s_init, P, P_s_init=P0_SPEAKER):
+    """
+    appends a new speaker to the state, without cross covariances (simplification),
+    P_s_init (9x9) defaults to the initial variances from constants.py
+    """
+    return np.concatenate([x, x_s_init]), block_diag(P, P_s_init)
 
 
 def build_JQJ_T(funcs, number_of_speakers: int):
@@ -212,7 +219,9 @@ def _measurement_inputs(x, speaker_index):
     return inputs
 
 
-def predict_measurement(funcs, measurement_type: MeasurementType, x, speaker_index=None):
+def predict_measurement(
+    funcs, measurement_type: MeasurementType, x, speaker_index=None
+):
     measurement_type = MeasurementType(measurement_type)
     inputs = _measurement_inputs(x, speaker_index)
     return evaluate(funcs, f"h_{measurement_type}", **inputs).flatten()
@@ -224,7 +233,9 @@ def build_H(funcs, measurement_type: MeasurementType, x, speaker_index=None):
     inputs = _measurement_inputs(x, speaker_index)
 
     H_imu = np.atleast_2d(evaluate(funcs, f"H_{measurement_type}_imu", **inputs))
-    H = np.zeros((H_imu.shape[0], LEN_DELTA_X_IMU + number_of_speakers(x) * LEN_DELTA_X_S))
+    H = np.zeros(
+        (H_imu.shape[0], LEN_DELTA_X_IMU + number_of_speakers(x) * LEN_DELTA_X_S)
+    )
     H[:, :LEN_DELTA_X_IMU] = H_imu
 
     if measurement_type == MeasurementType.FACE:

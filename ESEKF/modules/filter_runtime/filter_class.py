@@ -1,9 +1,12 @@
+from dataclasses import dataclass
+
 import numpy as np
 
 from modules.definitions.constants import CALIBRATION_DT, GRAVITY_CONSTANT, g2ms2
-from modules.definitions.filter_defs import MeasurementType, get_def
+from modules.definitions.filter_defs import LEN_X_S, MeasurementType, get_def
 from modules.definitions.helper_funcs import normalize_vector
 from modules.filter_runtime.matrix_assembly import (
+    append_speaker_block,
     build_F,
     build_H,
     build_JQJ_T,
@@ -18,6 +21,16 @@ from modules.filter_runtime.matrix_assembly import (
 
 ACCEL_STATIC_THRESHOLD = 0.3
 GYRO_STATIC_THRESHOLD = 0.1
+
+
+@dataclass
+class SpeakerEntry:
+    """metadata of one speaker, the state itself lives in x and P"""
+
+    speaker_id: int  # running number, never reused
+    created_time: float  # seconds, same clock as current_time
+    last_seen_time: float
+    number_of_updates: int = 0  # face corrections applied to this speaker
 
 
 class Filter:
@@ -50,6 +63,45 @@ class Filter:
         self.gyro_calibration_buffer = []
 
         self.filter_history = []
+
+        # speaker registry: index in this list = index of the speaker block in x and P
+        self._speakers = []
+        self._next_speaker_id = 0
+
+    @property
+    def speakers(self):
+        """read only view of the registry, change it only with the methods below"""
+        return tuple(self._speakers)
+
+    # ---------------------------------------------------------------------------
+    # speaker registry
+    # ---------------------------------------------------------------------------
+
+    def add_speaker(self, p_global, q_global):
+        """
+        appends a new speaker to x, P and the registry at the same time,
+        velocity starts at zero, P gets a new 9x9 block without cross covariances
+        """
+        x_s_init = np.zeros(LEN_X_S)
+        x_s_init[get_def("speaker position")["slice"]] = p_global
+        x_s_init[get_def("speaker orientation")["slice"]] = normalize_vector(q_global)
+
+        self.x, self.P = append_speaker_block(self.x, x_s_init, self.P)
+
+        self._speakers.append(
+            SpeakerEntry(
+                speaker_id=self._next_speaker_id,
+                created_time=self.current_time,
+                last_seen_time=self.current_time,
+            )
+        )
+        self._next_speaker_id += 1
+        return len(self._speakers) - 1  # index of the new speaker
+
+    def _mark_speaker_seen(self, speaker_index):
+        entry = self._speakers[speaker_index]
+        entry.last_seen_time = self.current_time
+        entry.number_of_updates += 1
 
     # ---------------------------------------------------------------------------
     # processing one sample at a time
@@ -197,7 +249,9 @@ class Filter:
         u = np.concatenate([a_tilde, omega_tilde])
 
         F = build_F(self.filter_funcs, self.x, u, dt)
-        self.x = predict_nominal_state(self.filter_funcs, self.x, u, dt)  # quaternions normalized
+        self.x = predict_nominal_state(
+            self.filter_funcs, self.x, u, dt
+        )  # quaternions normalized
 
         JQJ_T = build_JQJ_T(self.filter_funcs, number_of_speakers(self.x))
         self.P = F @ self.P @ F.T + JQJ_T
@@ -209,7 +263,9 @@ class Filter:
     def _correction_step(self, measurement_type, y, speaker_index=None):
         # print(f"det of P before correction step {np.linalg.det(self.P)}")
 
-        h = predict_measurement(self.filter_funcs, measurement_type, self.x, speaker_index)
+        h = predict_measurement(
+            self.filter_funcs, measurement_type, self.x, speaker_index
+        )
         H = build_H(self.filter_funcs, measurement_type, self.x, speaker_index)
         W = build_W(measurement_type)
 
@@ -229,7 +285,9 @@ class Filter:
         #         f"{comp['name']}:\n{np.array2string(delta_x[comp['slice']], precision=3)}"
         #     )
 
-        self.x = inject_error(self.filter_funcs, self.x, delta_x)  # quaternions normalized
+        self.x = inject_error(
+            self.filter_funcs, self.x, delta_x
+        )  # quaternions normalized
 
         # standard form
         # self.P = (np.eye(15) - K @ H) @ self.P
@@ -238,5 +296,8 @@ class Filter:
         I_KH = np.eye(len(delta_x)) - K @ H
         self.P = I_KH @ self.P @ I_KH.T + K @ W @ K.T
         self.P = (self.P + self.P.T) / 2
+
+        if measurement_type == MeasurementType.FACE:
+            self._mark_speaker_seen(speaker_index)
 
         # print(f"det of P after correction step {np.linalg.det(self.P)}\n")
