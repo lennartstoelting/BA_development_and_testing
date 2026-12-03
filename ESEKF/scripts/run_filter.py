@@ -16,6 +16,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from esekf_config import (
+    CALIBRATION_FILE_NAME,
     DISCRETE_FILTER_FUNCS_FILE,
     FILTER_FUNCS_SOURCES,
     IMU_HISTORY_FILE_NAME,
@@ -26,19 +27,20 @@ from esekf_config import (
     SCENE_VIDEO_TIMESTAMPS_FILE_NAME,
 )
 from modules.definitions.filter_defs import get_def
+from modules.filter_runtime.detect_faces_from_frame import FaceDetector
 from modules.filter_runtime.filter_class import Filter
 from modules.filter_runtime.matrix_assembly import (
     OutdatedFilterFuncsError,
     load_filter_funcs,
 )
 from modules.definitions.helper_funcs import Timer
-from modules.recording_selection import (
+from modules.filter_runtime.recording_selection import (
     find_recording_dirs,
     prompt_recording_selection,
     prompt_section_length,
     section_file_name,
 )
-from modules.filter_runtime.plot_filter_results import (
+from modules.visualization.plot_filter_results_imu import (
     orientation_panel,
     panel,
     plot_grid,
@@ -94,6 +96,8 @@ def main():
     # the filter runs once per imu sample, a frame is applied with the next imu sample after it
     imu_sample_index = 0
     frame_index = 0
+    # loaded once: InspireFace session, camera calibration, 3D face model
+    detector = FaceDetector(selected_recording_dir / CALIBRATION_FILE_NAME)
     progress_bar = tqdm(total=len(imu_data), unit=" sample")
     try:
         while imu_sample_index < len(imu_data):
@@ -102,12 +106,15 @@ def main():
                 and frame_timestamps[frame_index] <= imu_timestamps[imu_sample_index]
             )
 
-            usable_frame_index = None
+            # None: no frame since the last imu sample, []: frame without faces
+            faces = None
             if frame_is_due:
                 video.grab()  # next frame, decoded only when needed
                 # frames during the imu calibration are not usable yet
                 if esekf.calibration_complete:
-                    usable_frame_index = frame_index
+                    frame_was_decoded, image = video.retrieve()
+                    if frame_was_decoded:
+                        faces = detector.detect(image)
                 frame_index += 1
 
                 # a second frame before the same imu sample means a gap in the imu data
@@ -123,13 +130,14 @@ def main():
             esekf.process_imu_sample(
                 imu_data.iloc[imu_sample_index],
                 imu_sample_index,
-                usable_frame_index,
+                faces,
             )
             imu_sample_index += 1
             progress_bar.update(1)
     finally:
         progress_bar.close()
         video.release()
+        detector.close()
     print(f"filter finished {timer.check()}")
     del timer
 

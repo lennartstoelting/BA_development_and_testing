@@ -108,9 +108,10 @@ class Filter:
     # ---------------------------------------------------------------------------
 
     def process_imu_sample(
-        self, data_row, sample_index, frame_index=None, calibration_dt=CALIBRATION_DT
+        self, data_row, sample_index, faces=None, calibration_dt=CALIBRATION_DT
     ):
-        # frame_index: video frame since the last imu sample, None if there is none (not used yet)
+        # faces: detected faces (list of Face) of the video frame since the last imu sample,
+        # None if there was no frame (not used yet)
         # prepare all inputs
         timestamp = data_row["timestamp [ns]"] / 1e9
 

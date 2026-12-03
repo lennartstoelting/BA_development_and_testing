@@ -23,8 +23,8 @@ from modules.definitions.constants import (
     FACE_DETECTION_CONFIDENCE_THRESHOLD,
     FACING_CAMERA,
 )
-from modules.face_pose import load_neon_calibration, pose_in_opencv_frame
-from modules.recording_selection import (
+from modules.visualization.face_pose import load_neon_calibration, pose_in_opencv_frame
+from modules.filter_runtime.recording_selection import (
     find_recording_dirs,
     prompt_file_selection,
     prompt_recording_selection,

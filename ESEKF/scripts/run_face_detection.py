@@ -24,8 +24,8 @@ from esekf_config import (
     SCENE_VIDEO_FILE_NAME,
     SCENE_VIDEO_TIMESTAMPS_FILE_NAME,
 )
-from modules.detect_faces_from_frame import FaceDetector
-from modules.recording_selection import (
+from modules.filter_runtime.detect_faces_from_frame import FaceDetector
+from modules.filter_runtime.recording_selection import (
     find_recording_dirs,
     prompt_recording_selection,
     prompt_section_length,

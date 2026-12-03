@@ -14,7 +14,7 @@ import numpy as np
 
 from esekf_config import FACE_MODEL_FILE, INSPIREFACE_MODEL_DIR
 from modules.definitions.constants import FACE_DETECTION_CONFIDENCE_THRESHOLD
-from modules.face_pose import load_neon_calibration, pose_in_camera_frame
+from modules.visualization.face_pose import load_neon_calibration, pose_in_camera_frame
 
 # [InspireFace index (2D image), MediaPipe index (3D model)]
 LANDMARK_INDICES = np.array(
