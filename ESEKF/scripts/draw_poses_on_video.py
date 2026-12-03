@@ -20,7 +20,6 @@ from esekf_config import (
     SCENE_VIDEO_FILE_NAME,
 )
 from modules.definitions.constants import (
-    C_FROM_OPENCV,
     FACE_DETECTION_CONFIDENCE_THRESHOLD,
     FACING_CAMERA,
 )
@@ -87,7 +86,7 @@ def main():
                 nose_tip_position,
                 orientation_quaternion,
             ) in poses_per_frame.get(frame_index, []):
-                # back from our camera frame C to OpenCV (inverse of pose_in_camera_frame)
+                # back to rotation and translation vector (inverse of pose_in_camera_frame)
                 rotation_vector, translation_vector = pose_in_opencv_frame(
                     nose_tip_position, orientation_quaternion
                 )
@@ -191,10 +190,9 @@ def draw_confidence_box(image, face_box, confidence, color=(0, 255, 0), thicknes
 def draw_solvePnP_info(image, face_box, confidence, rotation_vector, translation_vector):
     x1, y1, x2, y2 = face_box
 
-    # Pose in our camera frame C
-    rotation_matrix, _ = cv2.Rodrigues(rotation_vector)
-    rotation_camera_from_face = C_FROM_OPENCV @ rotation_matrix
-    nose_tip_position = C_FROM_OPENCV @ translation_vector.ravel()  # metres
+    # pose in the camera frame (OpenCV: x right, y down, z forward)
+    rotation_camera_from_face, _ = cv2.Rodrigues(rotation_vector)
+    nose_tip_position = translation_vector.ravel()  # metres
     distance = np.linalg.norm(nose_tip_position)
 
     # Angles relative to "looking straight into the camera":

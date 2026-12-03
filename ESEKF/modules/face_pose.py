@@ -1,13 +1,13 @@
 """
-Camera calibration and face pose conversions between the OpenCV camera frame (solvePnP)
-and our camera frame C. Shared by run_face_detection.py and draw_poses_on_video.py.
+Camera calibration and face pose conversions between solvePnP (rotation and translation
+vector) and position + quaternion. The camera frame is the OpenCV frame
+(x right, y down, z forward), like the Neon scene camera, the face frame stays
+x right, y forward, z up. Shared by run_face_detection.py and draw_poses_on_video.py.
 """
 
 import cv2
 import numpy as np
 from scipy.spatial.transform import Rotation
-
-from modules.definitions.constants import C_FROM_OPENCV
 
 
 def load_neon_calibration(calibration_path):
@@ -23,10 +23,9 @@ def load_neon_calibration(calibration_path):
 
 
 def pose_in_camera_frame(rotation_vector, translation_vector):
-    """solvePnP result (OpenCV frame) -> nose tip position [m] and quaternion in our camera frame C"""
-    rotation_matrix, _ = cv2.Rodrigues(rotation_vector)
-    rotation_camera_from_face = C_FROM_OPENCV @ rotation_matrix
-    nose_tip_position = C_FROM_OPENCV @ translation_vector.ravel()  # metres
+    """solvePnP result -> nose tip position [m] and quaternion in the camera frame (OpenCV)"""
+    rotation_camera_from_face, _ = cv2.Rodrigues(rotation_vector)
+    nose_tip_position = translation_vector.ravel()  # metres
     # scalar first (qw, qx, qy, qz), like in the ESEKF
     orientation_quaternion = Rotation.from_matrix(rotation_camera_from_face).as_quat(
         scalar_first=True
@@ -39,7 +38,6 @@ def pose_in_opencv_frame(nose_tip_position, orientation_quaternion):
     rotation_camera_from_face = Rotation.from_quat(
         orientation_quaternion, scalar_first=True
     ).as_matrix()
-    rotation_matrix = C_FROM_OPENCV.T @ rotation_camera_from_face
-    rotation_vector, _ = cv2.Rodrigues(rotation_matrix)
-    translation_vector = (C_FROM_OPENCV.T @ nose_tip_position).reshape(3, 1)
+    rotation_vector, _ = cv2.Rodrigues(rotation_camera_from_face)
+    translation_vector = nose_tip_position.reshape(3, 1)
     return rotation_vector, translation_vector

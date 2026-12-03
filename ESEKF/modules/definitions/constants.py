@@ -19,10 +19,13 @@ g2ms2 = lambda g: g * GRAVITY_CONSTANT
 IMU_CAM_TRANSLATION = [0, -0.0013, -0.00662]
 # \Delta q_{I \to c}
 IMU_CAM_ROTATION = [np.cos(-np.deg2rad(102) / 2), np.sin(-np.deg2rad(102) / 2), 0, 0]
-# OpenCV camera frame (x right, y down, z forward) -> our camera frame C (x right, y forward, z up)
+# the camera frame is the OpenCV / Neon scene camera frame (x right, y down, z forward),
+# Delta q above rotates it into the imu frame (x right, y forward, z up)
+# OpenCV camera frame -> frame with imu axes (x right, y forward, z up), only used for FACING_CAMERA
 C_FROM_OPENCV = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], dtype=float)
-# orientation of a face looking straight back into the camera, expressed in C (= Rz(180°))
-FACING_CAMERA = np.diag([-1.0, -1.0, 1.0])
+# orientation of a face looking straight back into the camera, expressed in the OpenCV camera frame
+# (Rz(180°) in imu axes, turned into OpenCV axes)
+FACING_CAMERA = C_FROM_OPENCV.T @ np.diag([-1.0, -1.0, 1.0])
 # InspireFace face detection: faces with a confidence <= this are dropped by the detector
 # (InspireFace default is 0.5, set explicitly in run_face_detection.py)
 FACE_DETECTION_CONFIDENCE_THRESHOLD = 0.5

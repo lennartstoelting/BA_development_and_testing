@@ -1,7 +1,8 @@
 """
 Face detection on the Neon scene video of one recording:
 InspireFace (dense landmarks) + solvePnP against the MediaPipe canonical face model
--> position p and orientation q of every face in our camera frame C, one CSV row per face,
+-> position p and orientation q of every face in the camera frame (OpenCV: x right, y down,
+z forward), one CSV row per face,
 saved to out/<recording name>/face_detections.csv
 
 The original video is only read, never written.
@@ -148,7 +149,7 @@ def main():
                     progress_bar.write(f"frame {frame_index}: solvePnP failed")
                     continue
 
-                # pose in our camera frame C -> one CSV row
+                # pose in the camera frame (OpenCV) -> one CSV row
                 nose_tip_position, orientation_quaternion = pose_in_camera_frame(
                     rotation_vector, translation_vector
                 )
