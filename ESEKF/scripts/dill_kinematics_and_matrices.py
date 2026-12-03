@@ -55,10 +55,13 @@ from modules.definitions.speaker_kinematics_sym import (
     imu_cam_y_translation,
     imu_cam_z_translation,
     p_h_s,
+    p_s_from_face,
     q_h_s,
+    q_s_from_face,
     x_s,
     x_s_dot,
     x_s_true,
+    y_face,
 )
 
 # block names used as "inputs" in the filter funcs lists -> sympy symbols
@@ -70,6 +73,7 @@ INPUT_SYMBOLS = {
     "delta_x_s": list(delta_x_s),
     "g": [gravity_sym],
     "dt": [dt],
+    "y_face": list(y_face),
 }
 
 # fixed imu -> camera offset (\Delta p_{I \to c}, \Delta q_{I \to c}) gets substituted
@@ -181,6 +185,10 @@ def derive_measurement_expressions():
         "h_face": sym.Matrix.vstack(p_h_face, q_h_face),
         "H_face_imu": H_face[:, :len_delta_x_imu],
         "H_face_speaker": H_face[:, len_delta_x_imu:],
+        # (helper) opposite direction, new speaker from one face detection (camera -> world)
+        "face_cam_to_world": sym.Matrix.vstack(p_s_from_face, q_s_from_face).subs(
+            IMU_CAM_SUBS
+        ),
         # fake position measurement
         "h_fake_position": p_h,
         "H_fake_position_imu": measurement_jacobian(

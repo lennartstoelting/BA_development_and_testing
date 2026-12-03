@@ -107,3 +107,14 @@ x_s_true = sym.Matrix.vstack(p_s_true, v_s_true, q_s_true)
 
 p_h_s = R(imu_cam_rotation).T * (R(q).T * (p_s - p) - imu_cam_translation_sym)
 q_h_s = left_quat_matrix(quat_inv(left_quat_matrix(q) * imu_cam_rotation)) * q_s
+
+# camera -> world: inverse of the measurement function above,
+# not a measurement itself, only for initializing a new speaker from one face detection
+
+# measured face pose relative to the camera (OpenCV frame)
+y_p_s = get_sympy_vec("y_p_s")
+y_q_s = get_sympy_vec("y_q_s")
+y_face = sym.Matrix.vstack(y_p_s, y_q_s)
+
+p_s_from_face = p + R(q) * (imu_cam_translation_sym + R(imu_cam_rotation) * y_p_s)
+q_s_from_face = left_quat_matrix(left_quat_matrix(q) * imu_cam_rotation) * y_q_s

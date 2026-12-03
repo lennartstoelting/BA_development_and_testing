@@ -215,15 +215,13 @@ ESEKF_VECTORS = [
             ],
         ],
         [
-            "predicted measurements",
-            "h",
-            r"h",
+            "face measurement",
+            "y_face",
+            r"y_{s}",
             [
                 # fmt: off
-                ["predicted gravity measurement", "m/s^2", "a_g_h", r"a^{h}_{g}", 3],
-                ["predicted speaker position relative to camera", "m", "p_s_h", r"p^{h}_{s}", 3],
-                ["predicted speaker orientation relative to camera", "", "q_s_h", r"q^{h}_{s}", 4],
-                ["predicted imu yaw", "rad", "psi_h", r"\psi^{h}", 1],
+                ["measured speaker position relative to camera", "m", "y_p_s", r"y_{p_s}", 3],
+                ["measured speaker orientation relative to camera", "", "y_q_s", r"y_{q_s}", 4],
                 # fmt: on
             ],
         ],
@@ -238,6 +236,19 @@ ESEKF_VECTORS = [
                 ["face orientation measurement noise", "rad", "w_theta_s", r"w_{\theta_s}", 3],
                 ["fake position measurement noise", "m", "w_p", r"w_{p}", 3],
                 ["fake yaw measurement noise", "rad", "w_psi", r"w_{\psi}", 1],
+                # fmt: on
+            ],
+        ],
+        [
+            "predicted measurements",
+            "h",
+            r"h",
+            [
+                # fmt: off
+                ["predicted gravity measurement", "m/s^2", "a_g_h", r"a^{h}_{g}", 3],
+                ["predicted speaker position relative to camera", "m", "p_s_h", r"p^{h}_{s}", 3],
+                ["predicted speaker orientation relative to camera", "", "q_s_h", r"q^{h}_{s}", 4],
+                ["predicted imu yaw", "rad", "psi_h", r"\psi^{h}", 1],
                 # fmt: on
             ],
         ],
@@ -468,6 +479,8 @@ MEASUREMENT_FUNCS = [
                 ["predicted face measurement", "h_face", r"h_{s}", ["x_imu", "x_s"]],
                 ["face measurement jacobian (imu)", "H_face_imu", r"H_{s, imu}", ["x_imu", "x_s"]],
                 ["face measurement jacobian (speaker)", "H_face_speaker", r"H_{s, s}", ["x_imu", "x_s"]],
+                # helper, opposite direction (camera -> world), for initializing a new speaker
+                ["(helper) global speaker pose from camera measurement", "face_cam_to_world", r"[p_{s}; q_{s}](y_{s})", ["x_imu", "y_face"]],
                 # fmt: on
             ],
         ],
