@@ -15,7 +15,7 @@ import dill
 import numpy as np
 from scipy.linalg import block_diag
 
-from modules.definitions.constants import GRAVITY_CONSTANT
+from modules.definitions.constants import GRAVITY_CONSTANT, imu_noise_impulse_variances
 from modules.definitions.filter_defs import (
     CONTINUOUS_FILTER_FUNCS,
     DISCRETE_FILTER_FUNCS,
@@ -75,8 +75,8 @@ def _stacked(vector_name: str, key: str):
     return list(chain.from_iterable(c[key] for c in get_def(vector_name)["components"]))
 
 
-# process noise covariance of the noise impulses (discrete time)
-Q_IMU = np.diag(_stacked("imu noise impulses (discrete time)", "noise variance"))
+# process noise covariance of the noise impulses (discrete time),
+# the imu part depends on the measured imu sample frequency, see build_Q_imu()
 Q_SPEAKER = np.diag(
     _stacked("speaker noise impulses (discrete time)", "noise variance")
 )
@@ -176,11 +176,28 @@ def remove_speaker_block(x, P, speaker_index):
     return x, P
 
 
-def build_JQJ_T(funcs, number_of_speakers: int):
+def build_Q_imu(imu_sample_freq):
+    """
+    process noise covariance of the imu noise impulses (discrete time),
+    accel and gyro noise from imu_noise_impulse_variances() (depend on the sample frequency),
+    the bias noise impulses from NOISE_VARIANCES in constants.py
+    """
+    frequency_dependent_variances = imu_noise_impulse_variances(imu_sample_freq)
+    variances = []
+    for component in get_def("imu noise impulses (discrete time)")["components"]:
+        if component["var"] in frequency_dependent_variances:
+            variances += [frequency_dependent_variances[component["var"]]] * len(component["dims"])
+        else:
+            variances += component["noise variance"]
+    return np.diag(variances)
+
+
+def build_JQJ_T(funcs, number_of_speakers: int, imu_sample_freq):
     J_imu = evaluate(funcs, "J_imu")
     J_s = evaluate(funcs, "J_s")
+    Q_imu = build_Q_imu(imu_sample_freq)
     return stack_blocks(
-        J_imu @ Q_IMU @ J_imu.T, J_s @ Q_SPEAKER @ J_s.T, number_of_speakers
+        J_imu @ Q_imu @ J_imu.T, J_s @ Q_SPEAKER @ J_s.T, number_of_speakers
     )
 
 

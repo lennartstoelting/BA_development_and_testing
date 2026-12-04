@@ -211,7 +211,7 @@ def save_imu_history(history_array, imu_timestamps, imu_history_file):
         for dim in get_def(comp["name"])["dims"]
     ]  # raw imu sensor measurements (units converted)
     neon_orientation_columns = ["neon_roll", "neon_pitch", "neon_yaw"]
-    static_check_columns = [
+    gravity_match_check_columns = [
         "accel_norm",
         "accel_threshold",
         "gyro_norm",
@@ -224,7 +224,7 @@ def save_imu_history(history_array, imu_timestamps, imu_history_file):
         columns=[
             *state_columns,
             *imu_input_columns,
-            *static_check_columns,
+            *gravity_match_check_columns,
             "covariance_test",  # det P
             *neon_orientation_columns,
             "elapsed_time",
@@ -241,7 +241,7 @@ def save_imu_history(history_array, imu_timestamps, imu_history_file):
             "elapsed_time",
             *imu_input_columns,
             *neon_orientation_columns,
-            *static_check_columns,
+            *gravity_match_check_columns,
             "covariance_test",
             *state_columns,
         ]

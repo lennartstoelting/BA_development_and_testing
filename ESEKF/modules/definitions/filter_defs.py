@@ -353,7 +353,7 @@ LEN_DELTA_X_S = get_def("speaker error state")["len"]  # 9
 
 
 class MeasurementType(StrEnum):
-    GRAVITY = "gravity"  # only valid while the imu is static
+    GRAVITY = "gravity"  # only valid while the accelerometer measures nothing but gravity (no linear acceleration)
     FACE = "face"  # one speaker, position + orientation relative to camera
     FAKE_POSITION = "fake_position"  # global imu position (Optitrack)
     FAKE_YAW = "fake_yaw"  # imu yaw (Optitrack)

@@ -5,6 +5,8 @@ import numpy as np
 from modules.definitions.constants import (
     CALIBRATION_DT,
     GRAVITY_CONSTANT,
+    GRAVITY_MATCH_ACCEL_THRESHOLD,
+    GRAVITY_MATCH_GYRO_THRESHOLD,
     SPEAKER_CONFIRMATION,
     g2ms2,
 )
@@ -15,7 +17,7 @@ from modules.definitions.filter_defs import (
     MeasurementType,
     get_def,
 )
-from modules.definitions.helper_funcs import normalize_vector
+from modules.definitions.helper_funcs import R, normalize_vector
 from modules.filter_runtime.face_assignment import assign_faces_to_speakers
 from modules.filter_runtime.matrix_assembly import (
     append_speaker_block,
@@ -32,9 +34,6 @@ from modules.filter_runtime.matrix_assembly import (
     remove_speaker_block,
     residual,
 )
-
-ACCEL_STATIC_THRESHOLD = 0.3
-GYRO_STATIC_THRESHOLD = 0.1
 
 
 @dataclass
@@ -66,6 +65,7 @@ class Filter:
         self.q_slice = get_def("imu orientation")["slice"]
         self.a_b_slice = get_def("imu accel bias")["slice"]
         self.omega_b_slice = get_def("imu gyro bias")["slice"]
+        self.delta_theta_slice = get_def("imu orientation error")["slice"]
         # parts of a face measurement (y_face = [y_p_s; y_q_s]), same layout as h_face
         # and as the output of face_cam_to_world ([p_s; q_s], world frame)
         self.face_position_slice = get_def(
@@ -83,6 +83,8 @@ class Filter:
         self.elapsed_time = None
 
         self.calibration_complete = False
+        # measured from the timestamps during the calibration, the imu process noise depends on it
+        self.imu_sample_freq = None
         self.accel_calibration_buffer = []
         self.gyro_calibration_buffer = []
 
@@ -189,7 +191,7 @@ class Filter:
         gyro_in_rad_s = np.deg2rad(gyro_in_deg_s)
         # fmt: on
 
-        imu_static, accel_norm, gyro_norm = self._imu_seems_static(
+        accel_matches_gravity, accel_norm, gyro_norm = self._accel_matches_gravity(
             accel_in_m_ss, gyro_in_rad_s
         )
 
@@ -206,8 +208,8 @@ class Filter:
 
             self._prediction_step(accel_in_m_ss, gyro_in_rad_s, dt)
 
-            if imu_static:
-                # print(f"\ntriggering correction step at sample {sample_index}")
+            if accel_matches_gravity:
+                # print(f"\ntriggering gravity correction step at sample {sample_index}")
                 self._correction_step(MeasurementType.GRAVITY, accel_in_m_ss)
 
             if faces is not None:  # a video frame arrived, with or without faces
@@ -258,8 +260,8 @@ class Filter:
                     # fmt: off
                     self.x[:LEN_X_IMU].copy(),  # imu state only, speakers will get their own history
                     *[accel_in_m_ss, gyro_in_rad_s],  # raw imu sensor measurements (units converted)
-                    *[accel_norm, ACCEL_STATIC_THRESHOLD],  # accel static check
-                    *[gyro_norm, GYRO_STATIC_THRESHOLD],  # gyro static check
+                    *[accel_norm, GRAVITY_MATCH_ACCEL_THRESHOLD],  # accel gravity match check
+                    *[gyro_norm, GRAVITY_MATCH_GYRO_THRESHOLD],  # gyro gravity match check
                     np.linalg.slogdet(self.P[:LEN_DELTA_X_IMU, :LEN_DELTA_X_IMU])[1],  # log det of the imu block of P
                     neon_orientation_estimate,  # neon glasses orientation estimate
                     self.elapsed_time,
@@ -270,23 +272,25 @@ class Filter:
 
         self.previous_time = self.current_time
 
-    def _imu_seems_static(self, accel_in_m_ss, gyro_in_rad_s):
-        """using the data from accelerometer and gyro, are the values in range of a certain threshold
-        which lets us assume the imu measures no additional acceleration or angle velocity
+    def _accel_matches_gravity(self, accel_in_m_ss, gyro_in_rad_s):
+        """does the accelerometer seem to measure nothing but gravity (no linear acceleration)?
+        moving with constant velocity is fine, only then the gravity update is valid
+        - the accel norm has to be close to g (blind to small horizontal accelerations, ||g + a_h|| ~ g + a_h^2 / 2g)
+        - the gyro norm has to be small, as a proxy: head rotations mostly come with linear acceleration
         """
         accel_absolute = np.absolute(np.linalg.norm(accel_in_m_ss) - GRAVITY_CONSTANT)
-        accel_seems_static = accel_absolute < ACCEL_STATIC_THRESHOLD
+        accel_norm_matches_gravity = accel_absolute < GRAVITY_MATCH_ACCEL_THRESHOLD
 
         gyro_absolute = np.linalg.norm(gyro_in_rad_s)
-        gyro_seems_static = gyro_absolute < GYRO_STATIC_THRESHOLD
+        gyro_rate_small = gyro_absolute < GRAVITY_MATCH_GYRO_THRESHOLD
 
-        imu_seems_static = accel_seems_static and gyro_seems_static
-        # if imu_seems_static:
-        #     print(f"imu seems static with these values:")
+        accel_matches_gravity = accel_norm_matches_gravity and gyro_rate_small
+        # if accel_matches_gravity:
+        #     print(f"accel seems to match gravity with these values:")
         #     print(f"accel (m/s^2): {accel_in_m_ss}; gyro (rad/s): {gyro_in_rad_s}")
 
         return (
-            imu_seems_static,
+            accel_matches_gravity,
             accel_absolute,
             gyro_absolute,
         )
@@ -307,6 +311,10 @@ class Filter:
             return
 
         self._initialize_state_x()
+
+        # sample frequency from the timestamps: N samples in the buffer span N - 1 intervals
+        self.imu_sample_freq = (len(self.accel_calibration_buffer) - 1) / self.elapsed_time
+        print(f"imu sample frequency measured during calibration: {self.imu_sample_freq:.1f} Hz")
 
         self.calibration_complete = True
         """
@@ -359,7 +367,7 @@ class Filter:
             self.filter_funcs, self.x, u, dt
         )  # quaternions normalized
 
-        JQJ_T = build_JQJ_T(self.filter_funcs, number_of_speakers(self.x))
+        JQJ_T = build_JQJ_T(self.filter_funcs, number_of_speakers(self.x), self.imu_sample_freq)
         self.P = F @ self.P @ F.T + JQJ_T
 
     # ---------------------------------------------------------------------------
@@ -382,6 +390,8 @@ class Filter:
         # fmt: on
 
         K = self.P @ H.T @ np.linalg.inv(H @ self.P @ H.T + W)
+        if measurement_type == MeasurementType.GRAVITY:
+            K = self._remove_yaw_from_gain(K)
         delta_x = K @ residual(measurement_type, y, h)
 
         # lesbarer print von delta_x
@@ -398,12 +408,27 @@ class Filter:
         # standard form
         # self.P = (np.eye(15) - K @ H) @ self.P
 
-        # joseph form
+        # joseph form (valid for any K, so also for the projected one of the gravity update)
         I_KH = np.eye(len(delta_x)) - K @ H
         self.P = I_KH @ self.P @ I_KH.T + K @ W @ K.T
         self.P = (self.P + self.P.T) / 2
 
         if measurement_type == MeasurementType.FACE:
             self._mark_speaker_seen(speaker_index)
+
+    def _remove_yaw_from_gain(self, K):
+        """
+        gravity holds no information about the yaw (rotation around the world up axis), but through the
+        cross covariances in P the EKF would still correct it, so the orientation error rows of K are
+        projected onto the plane orthogonal to the world up axis, expressed in the body frame
+        (delta_theta is a local error, q_true = q * delta_q):
+            K_theta <- (I - u u^T) K_theta,   u = R(q)^T e_z
+        the other rows (e.g. gyro bias) stay as they are, the P update uses this K (Joseph form)
+        """
+        up_in_body = R(self.x[self.q_slice]).T @ np.array([0.0, 0.0, 1.0])
+        projection = np.eye(3) - np.outer(up_in_body, up_in_body)
+        K = K.copy()
+        K[self.delta_theta_slice] = projection @ K[self.delta_theta_slice]
+        return K
 
         # print(f"det of P after correction step {np.linalg.det(self.P)}\n")

@@ -41,20 +41,31 @@ SPEAKER_CONFIRMATION = {
 # length of timewindow at the start for imu calibration in seconds
 CALIBRATION_DT = 3
 
-# estimate of running average over multiple recordings
-IMU_SAMPLE_FREQ = 103.5
+# gravity update: only triggered while the accelerometer seems to measure nothing but gravity,
+# i.e. no linear acceleration (constant velocity is fine), checked with these two thresholds
+# |(||a|| - g)| < GRAVITY_MATCH_ACCEL_THRESHOLD  [m/s^2]
+GRAVITY_MATCH_ACCEL_THRESHOLD = 0.3
+# ||omega|| < GRAVITY_MATCH_GYRO_THRESHOLD  [rad/s], proxy: head rotations mostly come with linear acceleration
+# GRAVITY_MATCH_GYRO_THRESHOLD = 0.1  # old
+GRAVITY_MATCH_GYRO_THRESHOLD = 0.05  # tested against OptiTrack (test_6): fewer but cleaner gravity updates
 
 # accelerometer / gyroscope noise spectral density from the datasheet
 ACCEL_NSD_MU_G = 230  # mug/√Hz
 GYRO_NSD_DEG = 0.015  # deg/s/√Hz
 
-# NSD -> sigma (times sqrt of bandwidth) -> variance -> times dt^2
-VARIANCE_ACCEL = ((g2ms2(ACCEL_NSD_MU_G * 1e-6) * np.sqrt(IMU_SAMPLE_FREQ)) ** 2) * (
-    (1 / IMU_SAMPLE_FREQ) ** 2
-)
-VARIANCE_GYRO = ((np.deg2rad(GYRO_NSD_DEG) * np.sqrt(IMU_SAMPLE_FREQ)) ** 2) * (
-    (1 / IMU_SAMPLE_FREQ) ** 2
-)
+
+def imu_noise_impulse_variances(imu_sample_freq):
+    """
+    NSD -> sigma (times sqrt of bandwidth) -> variance -> times dt^2, with dt = 1 / f:
+    (NSD * sqrt(f))^2 * (1 / f)^2 = NSD^2 / f
+    imu_sample_freq is measured from the timestamps during the calibration (Filter._calibration_step)
+    """
+    return {
+        "delta_v_n": ((g2ms2(ACCEL_NSD_MU_G * 1e-6) * np.sqrt(imu_sample_freq)) ** 2)
+        * ((1 / imu_sample_freq) ** 2),
+        "delta_theta_n": ((np.deg2rad(GYRO_NSD_DEG) * np.sqrt(imu_sample_freq)) ** 2)
+        * ((1 / imu_sample_freq) ** 2),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -64,8 +75,7 @@ VARIANCE_GYRO = ((np.deg2rad(GYRO_NSD_DEG) * np.sqrt(IMU_SAMPLE_FREQ)) ** 2) * (
 # variance per component, keyed by the component "var"
 NOISE_VARIANCES = {
     # imu noise impulses (discrete time) -> Q
-    "delta_v_n": VARIANCE_ACCEL,
-    "delta_theta_n": VARIANCE_GYRO,
+    # "delta_v_n" and "delta_theta_n" depend on the imu sample frequency, see imu_noise_impulse_variances()
     "delta_a_b_n": 9e-9,  # guess
     "delta_omega_b_n": 4e-12,  # guess
     # speaker noise impulses (discrete time) -> Q
