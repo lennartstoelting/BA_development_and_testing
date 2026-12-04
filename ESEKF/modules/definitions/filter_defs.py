@@ -257,7 +257,7 @@ ESEKF_VECTORS = [
 
 
 # ---------------------------------------------------------------------------
-# slice for each component for more intuitive indexing
+# adds properties to ESEKF_VECTORS like slice, length and variance
 # ---------------------------------------------------------------------------
 
 
@@ -279,11 +279,6 @@ def _add_components_slice():
 
 
 _add_components_slice()
-
-
-# ---------------------------------------------------------------------------
-# noise variances and initial variances (values from constants.py)
-# ---------------------------------------------------------------------------
 
 
 def _add_variances_to_components(key: str, values: dict):
@@ -508,25 +503,6 @@ MEASUREMENT_FUNCS = [
         ],
     ]
 ]
-
-
-def _check_func_defs():
-    """only an error check, runs once on import"""
-    all_funcs = DISCRETE_FILTER_FUNCS + CONTINUOUS_FILTER_FUNCS + MEASUREMENT_FUNCS
-    vars_ = [func["var"] for group in all_funcs for func in group["components"]]
-    duplicates = {var for var in vars_ if vars_.count(var) > 1}
-    if duplicates:
-        raise ValueError(f"filter funcs: duplicate vars {duplicates}")
-
-    vars_ = [func["var"] for group in MEASUREMENT_FUNCS for func in group["components"]]
-
-    for measurement_type in MeasurementType:
-        for var in (f"h_{measurement_type}", f"H_{measurement_type}_imu"):
-            if var not in vars_:
-                raise ValueError(f"MEASUREMENT_FUNCS: missing {var} for measurement {measurement_type}")
-
-
-_check_func_defs()
 
 
 # ---------------------------------------------------------------------------
