@@ -85,15 +85,16 @@ def evaluate(funcs, var, **inputs):
     return np.asarray(funcs[var](*args), dtype=float)
 
 
-def diag_matrix_stack(imu_block, speaker_block, number_of_speakers: int):
+def _diag_block_matrix(imu_block, speaker_block, number_of_speakers: int):
     """block diagonal of one imu block followed by N times the speaker block"""
     if number_of_speakers < 0:
         raise ValueError("number_of_speakers must be non-negative.")
     return block_diag(imu_block, *([speaker_block] * number_of_speakers))
 
 
-def _stacked(vector_name: str, key: str):
-    return list(chain.from_iterable(c[key] for c in get_def(vector_name)["components"]))
+def _diag_matrix(vector_name: str, key: str):
+    vec = list(chain.from_iterable(c[key] for c in get_def(vector_name)["components"]))
+    return np.diag(vec)
 
 
 def number_of_speakers(x):
@@ -123,13 +124,13 @@ def speaker_error_slice(i):
 
 
 # initial error state covariance
-P0_IMU = np.diag(_stacked("imu error state", "initial variance"))
-P0_SPEAKER = np.diag(_stacked("speaker error state", "initial variance"))
+P0_IMU = _diag_matrix("imu error state", "initial variance")
+P0_SPEAKER = _diag_matrix("speaker error state", "initial variance")
 
 
 def build_P0(number_of_speakers: int = 0):
     """initial error state covariance, right after calibration usually with zero speakers"""
-    return diag_matrix_stack(P0_IMU, P0_SPEAKER, number_of_speakers)
+    return _diag_block_matrix(P0_IMU, P0_SPEAKER, number_of_speakers)
 
 
 def append_speaker_block(x, x_s_init, P, P_s_init=P0_SPEAKER):
@@ -179,21 +180,19 @@ def predict_nominal_state(funcs, x, u, dt):
 def build_F(funcs, x, u, dt):
     F_imu = evaluate(funcs, "F_imu_discrete", x_imu=imu_block(x), u_tilde=u, dt=dt)
     F_s = evaluate(funcs, "F_s_discrete", dt=dt)
-    return diag_matrix_stack(F_imu, F_s, number_of_speakers(x))
+    return _diag_block_matrix(F_imu, F_s, number_of_speakers(x))
 
 
 def build_F_continuous(funcs, x, u):
     """continuous time error state jacobian, only for the observability analysis"""
     F_imu = evaluate(funcs, "F_imu_continuous", x_imu=imu_block(x), u_tilde=u)
     F_s = evaluate(funcs, "F_s_continuous")
-    return diag_matrix_stack(F_imu, F_s, number_of_speakers(x))
+    return _diag_block_matrix(F_imu, F_s, number_of_speakers(x))
 
 
 # process noise covariance of the noise impulses (discrete time),
 # the imu part depends on the measured imu sample frequency, see build_Q_imu()
-Q_SPEAKER = np.diag(
-    _stacked("speaker noise impulses (discrete time)", "noise variance")
-)
+Q_SPEAKER = _diag_matrix("speaker noise impulses (discrete time)", "noise variance")
 
 
 def build_Q_imu(imu_sample_freq):
@@ -218,7 +217,7 @@ def build_JQJ_T(funcs, number_of_speakers: int, imu_sample_freq):
     J_imu = evaluate(funcs, "J_imu")
     J_s = evaluate(funcs, "J_s")
     Q_imu = build_Q_imu(imu_sample_freq)
-    return diag_matrix_stack(
+    return _diag_block_matrix(
         J_imu @ Q_imu @ J_imu.T, J_s @ Q_SPEAKER @ J_s.T, number_of_speakers
     )
 
