@@ -302,13 +302,6 @@ class Filter:
         )
 
         self.calibration_complete = True
-        """
-        print(
-            f"\nCalibration ended after {self.elapsed_time:.6f} seconds | {len(self.accel_calibration_buffer)} samples used | Initial state after calibration:\n"
-        )
-        for i in self.x:
-            print(i)
-        """
 
         self.accel_calibration_buffer = []
         self.gyro_calibration_buffer = []

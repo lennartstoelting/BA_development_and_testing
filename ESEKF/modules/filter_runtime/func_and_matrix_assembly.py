@@ -67,36 +67,6 @@ def load_filter_funcs(path, sources):
 
 
 # ---------------------------------------------------------------------------
-# noise matrices (values from constants.py, assigned in filter_defs.py)
-# ---------------------------------------------------------------------------
-
-
-def _stacked(vector_name: str, key: str):
-    return list(chain.from_iterable(c[key] for c in get_def(vector_name)["components"]))
-
-
-# process noise covariance of the noise impulses (discrete time),
-# the imu part depends on the measured imu sample frequency, see build_Q_imu()
-Q_SPEAKER = np.diag(
-    _stacked("speaker noise impulses (discrete time)", "noise variance")
-)
-
-# initial error state covariance
-P0_IMU = np.diag(_stacked("imu error state", "initial variance"))
-P0_SPEAKER = np.diag(_stacked("speaker error state", "initial variance"))
-
-# measurement noise covariance per measurement type
-W = {
-    measurement_type.value: np.diag(
-        list(
-            chain.from_iterable(get_def(var, "var")["noise variance"] for var in vars_)
-        )
-    )
-    for measurement_type, vars_ in MEASUREMENT_NOISE_COMPONENTS.items()
-}
-
-
-# ---------------------------------------------------------------------------
 # general helpers
 # ---------------------------------------------------------------------------
 
@@ -115,11 +85,15 @@ def evaluate(funcs, var, **inputs):
     return np.asarray(funcs[var](*args), dtype=float)
 
 
-def stack_blocks(imu_block, speaker_block, number_of_speakers: int):
+def diag_matrix_stack(imu_block, speaker_block, number_of_speakers: int):
     """block diagonal of one imu block followed by N times the speaker block"""
     if number_of_speakers < 0:
         raise ValueError("number_of_speakers must be non-negative.")
     return block_diag(imu_block, *([speaker_block] * number_of_speakers))
+
+
+def _stacked(vector_name: str, key: str):
+    return list(chain.from_iterable(c[key] for c in get_def(vector_name)["components"]))
 
 
 def number_of_speakers(x):
@@ -144,13 +118,18 @@ def speaker_error_slice(i):
 
 
 # ---------------------------------------------------------------------------
-# covariances
+# error state covariance
 # ---------------------------------------------------------------------------
+
+
+# initial error state covariance
+P0_IMU = np.diag(_stacked("imu error state", "initial variance"))
+P0_SPEAKER = np.diag(_stacked("speaker error state", "initial variance"))
 
 
 def build_P0(number_of_speakers: int = 0):
     """initial error state covariance, right after calibration usually with zero speakers"""
-    return stack_blocks(P0_IMU, P0_SPEAKER, number_of_speakers)
+    return diag_matrix_stack(P0_IMU, P0_SPEAKER, number_of_speakers)
 
 
 def append_speaker_block(x, x_s_init, P, P_s_init=P0_SPEAKER):
@@ -174,35 +153,6 @@ def remove_speaker_block(x, P, speaker_index):
     x = np.delete(x, nominal_indices)
     P = np.delete(np.delete(P, error_indices, axis=0), error_indices, axis=1)
     return x, P
-
-
-def build_Q_imu(imu_sample_freq):
-    """
-    process noise covariance of the imu noise impulses (discrete time),
-    accel and gyro noise from imu_noise_impulse_variances() (depend on the sample frequency),
-    the bias noise impulses from NOISE_VARIANCES in constants.py
-    """
-    frequency_dependent_variances = imu_noise_impulse_variances(imu_sample_freq)
-    variances = []
-    for component in get_def("imu noise impulses (discrete time)")["components"]:
-        if component["var"] in frequency_dependent_variances:
-            variances += [frequency_dependent_variances[component["var"]]] * len(component["dims"])
-        else:
-            variances += component["noise variance"]
-    return np.diag(variances)
-
-
-def build_JQJ_T(funcs, number_of_speakers: int, imu_sample_freq):
-    J_imu = evaluate(funcs, "J_imu")
-    J_s = evaluate(funcs, "J_s")
-    Q_imu = build_Q_imu(imu_sample_freq)
-    return stack_blocks(
-        J_imu @ Q_imu @ J_imu.T, J_s @ Q_SPEAKER @ J_s.T, number_of_speakers
-    )
-
-
-def build_W(measurement_type: MeasurementType):
-    return W[MeasurementType(measurement_type)]
 
 
 # ---------------------------------------------------------------------------
@@ -229,14 +179,48 @@ def predict_nominal_state(funcs, x, u, dt):
 def build_F(funcs, x, u, dt):
     F_imu = evaluate(funcs, "F_imu_discrete", x_imu=imu_block(x), u_tilde=u, dt=dt)
     F_s = evaluate(funcs, "F_s_discrete", dt=dt)
-    return stack_blocks(F_imu, F_s, number_of_speakers(x))
+    return diag_matrix_stack(F_imu, F_s, number_of_speakers(x))
 
 
 def build_F_continuous(funcs, x, u):
     """continuous time error state jacobian, only for the observability analysis"""
     F_imu = evaluate(funcs, "F_imu_continuous", x_imu=imu_block(x), u_tilde=u)
     F_s = evaluate(funcs, "F_s_continuous")
-    return stack_blocks(F_imu, F_s, number_of_speakers(x))
+    return diag_matrix_stack(F_imu, F_s, number_of_speakers(x))
+
+
+# process noise covariance of the noise impulses (discrete time),
+# the imu part depends on the measured imu sample frequency, see build_Q_imu()
+Q_SPEAKER = np.diag(
+    _stacked("speaker noise impulses (discrete time)", "noise variance")
+)
+
+
+def build_Q_imu(imu_sample_freq):
+    """
+    process noise covariance of the imu noise impulses (discrete time),
+    accel and gyro noise from imu_noise_impulse_variances() (depend on the sample frequency),
+    the bias noise impulses from NOISE_VARIANCES in constants.py
+    """
+    frequency_dependent_variances = imu_noise_impulse_variances(imu_sample_freq)
+    variances = []
+    for component in get_def("imu noise impulses (discrete time)")["components"]:
+        if component["var"] in frequency_dependent_variances:
+            variances += [frequency_dependent_variances[component["var"]]] * len(
+                component["dims"]
+            )
+        else:
+            variances += component["noise variance"]
+    return np.diag(variances)
+
+
+def build_JQJ_T(funcs, number_of_speakers: int, imu_sample_freq):
+    J_imu = evaluate(funcs, "J_imu")
+    J_s = evaluate(funcs, "J_s")
+    Q_imu = build_Q_imu(imu_sample_freq)
+    return diag_matrix_stack(
+        J_imu @ Q_imu @ J_imu.T, J_s @ Q_SPEAKER @ J_s.T, number_of_speakers
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -297,9 +281,19 @@ def residual(measurement_type: MeasurementType, y, h):
     return y - h
 
 
-# ---------------------------------------------------------------------------
-# injection
-# ---------------------------------------------------------------------------
+# measurement noise covariance per measurement type
+W = {
+    measurement_type.value: np.diag(
+        list(
+            chain.from_iterable(get_def(var, "var")["noise variance"] for var in vars_)
+        )
+    )
+    for measurement_type, vars_ in MEASUREMENT_NOISE_COMPONENTS.items()
+}
+
+
+def build_W(measurement_type: MeasurementType):
+    return W[MeasurementType(measurement_type)]
 
 
 def inject_error(funcs, x, delta_x):
