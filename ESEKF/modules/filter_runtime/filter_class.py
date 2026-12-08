@@ -57,25 +57,18 @@ class Filter:
 
     def __init__(self, filter_funcs):
 
+        # state
+        self.x = None
+        self.q_slice = get_def("imu orientation")["slice"]
+        self.p_s_slice = get_def("measured speaker position relative to camera")[
+            "slice"
+        ]
+        self.q_s_slice = get_def("measured speaker orientation relative to camera")[
+            "slice"
+        ]
+
         # dict of lambdified functions, loaded with matrix_assembly.load_filter_funcs()
         self.filter_funcs = filter_funcs
-
-        self.x = None
-
-        # self.p_slice = get_def("imu position")["slice"]  # unused
-        # self.v_slice = get_def("imu velocity")["slice"]  # unused
-        self.q_slice = get_def("imu orientation")["slice"]
-        self.a_b_slice = get_def("imu accel bias")["slice"]
-        self.omega_b_slice = get_def("imu gyro bias")["slice"]
-        self.delta_theta_slice = get_def("imu orientation error")["slice"]
-        # parts of a face measurement (y_face = [y_p_s; y_q_s]), same layout as h_face
-        # and as the output of face_cam_to_world ([p_s; q_s], world frame)
-        self.face_position_slice = get_def(
-            "measured speaker position relative to camera"
-        )["slice"]
-        self.face_orientation_slice = get_def(
-            "measured speaker orientation relative to camera"
-        )["slice"]
 
         self.P = build_P0(0)
 
@@ -85,8 +78,7 @@ class Filter:
         self.elapsed_time = None
 
         self.calibration_complete = False
-        # measured from the timestamps during the calibration, the imu process noise depends on it
-        self.imu_sample_freq = None
+        self.imu_sample_freq = None  # measured during calibration
         self.accel_calibration_buffer = []
         self.gyro_calibration_buffer = []
 
@@ -120,10 +112,10 @@ class Filter:
 
         x_s_init = np.zeros(LEN_X_S)
         x_s_init[get_def("speaker position")["slice"]] = speaker_pose_global[
-            self.face_position_slice
+            self.p_s_slice
         ]
         x_s_init[get_def("speaker orientation")["slice"]] = normalize_vector(
-            speaker_pose_global[self.face_orientation_slice]
+            speaker_pose_global[self.q_s_slice]
         )
 
         self.x, self.P = append_speaker_block(self.x, x_s_init, self.P)
@@ -152,23 +144,6 @@ class Filter:
         entry.updates_received += 1
         if entry.updates_received >= SPEAKER_CONFIRMATION["required updates"]:
             entry.confirmed = True
-
-    # ---------------------------------------------------------------------------
-    # data assignment preparation
-    # ---------------------------------------------------------------------------
-
-    def _predicted_speaker_positions_in_camera(self):
-        """
-        p_s^h of every speaker in the state, i.e. the position part of h_face,
-        returns an N x 3 array (camera frame, OpenCV), N = 0 gives shape (0, 3)
-        """
-        predicted_positions = [
-            predict_measurement(
-                self.filter_funcs, MeasurementType.FACE, self.x, speaker_index
-            )[self.face_position_slice]
-            for speaker_index in range(len(self._speakers))
-        ]
-        return np.array(predicted_positions).reshape(-1, 3)
 
     # ---------------------------------------------------------------------------
     # processing one sample at a time
@@ -238,22 +213,18 @@ class Filter:
         to the frame timestamp (simplification, dt <= ~9 ms at ~110 Hz imu)
         faces: detected faces (list of Face) of the frame, [] if the frame has no faces
         """
-        if not self.calibration_complete:
-            raise RuntimeError(
-                "face detections can only be processed after the imu calibration"
-            )
-
-        # every speaker known before this frame had one more chance to be detected
-        for entry in self._speakers:
-            entry.frames_processed_since_created += 1
-
         if faces:
             measured_positions = np.array([face.position for face in faces])
-            pairs = assign_faces_to_speakers(
-                measured_positions, self._predicted_speaker_positions_in_camera()
-            )
+            predicted_positions = np.array(
+                [
+                    predict_measurement(
+                        self.filter_funcs, MeasurementType.FACE, self.x, speaker_index
+                    )[self.p_s_slice]
+                    for speaker_index in range(len(self._speakers))
+                ]
+            ).reshape(-1, 3)
+            pairs = assign_faces_to_speakers(measured_positions, predicted_positions)
 
-            # paired faces: one face correction per pair, sequentially
             for face_index, speaker_index in pairs:
                 self._correction_step(
                     MeasurementType.FACE,
@@ -266,6 +237,10 @@ class Filter:
             for face_index, face in enumerate(faces):
                 if face_index not in paired_face_indices:
                     self.add_speaker(face)
+
+        # every speaker known before this frame had one more chance to be detected
+        for entry in self._speakers:
+            entry.frames_processed_since_created += 1
 
         # tentative speakers that were not confirmed in time are removed,
         # from back to front so the indices of the remaining ones stay valid
@@ -362,8 +337,8 @@ class Filter:
         self.x = np.zeros(get_def("imu nominal state")["len"])
         # position and velocity start out at zero
         self.x[self.q_slice] = q_init
-        self.x[self.a_b_slice] = a_b_init
-        self.x[self.omega_b_slice] = omega_b_init
+        self.x[get_def("imu accel bias")["slice"]] = a_b_init
+        self.x[get_def("imu gyro bias")["slice"]] = omega_b_init
 
     # ---------------------------------------------------------------------------
     # prediction
@@ -395,32 +370,23 @@ class Filter:
         H = build_H(self.filter_funcs, measurement_type, self.x, speaker_index)
         W = build_W(measurement_type)
 
-        # fmt: off
-        # print(f"\norientation quaternion: {np.array2string(self.x[self.q_slice], precision=3)}")
-        # print(f"{np.array2string(h, precision=3)} <- my prediction of accelerometer measurement")
-        # print(f"{np.array2string(a_tilde, precision = 3)} <- accelerometer measurement")
-        # fmt: on
-
         K = self.P @ H.T @ np.linalg.inv(H @ self.P @ H.T + W)
         if measurement_type == MeasurementType.GRAVITY:
             K = self._remove_yaw_from_gain(K)
         delta_x = K @ residual(measurement_type, y, h)
 
-        # lesbarer print von delta_x
+        # # lesbarer print von delta_x
         # print("delta x = K * (h(x) - g^h):")
         # for comp in get_def("imu error state")["components"]:
         #     print(
         #         f"{comp['name']}:\n{np.array2string(delta_x[comp['slice']], precision=3)}"
         #     )
 
-        self.x = inject_error(
-            self.filter_funcs, self.x, delta_x
-        )  # quaternions normalized
+        self.x = inject_error(self.filter_funcs, self.x, delta_x)
 
         # standard form
         # self.P = (np.eye(15) - K @ H) @ self.P
 
-        # joseph form (valid for any K, so also for the projected one of the gravity update)
         I_KH = np.eye(len(delta_x)) - K @ H
         self.P = I_KH @ self.P @ I_KH.T + K @ W @ K.T
         self.P = (self.P + self.P.T) / 2
@@ -440,7 +406,8 @@ class Filter:
         up_in_body = R(self.x[self.q_slice]).T @ np.array([0.0, 0.0, 1.0])
         projection = np.eye(3) - np.outer(up_in_body, up_in_body)
         K = K.copy()
-        K[self.delta_theta_slice] = projection @ K[self.delta_theta_slice]
+        delta_theta_slice = get_def("imu orientation error")["slice"]
+        K[delta_theta_slice] = projection @ K[delta_theta_slice]
         return K
 
         # print(f"det of P after correction step {np.linalg.det(self.P)}\n")
