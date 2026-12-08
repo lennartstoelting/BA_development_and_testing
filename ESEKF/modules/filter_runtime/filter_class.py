@@ -45,7 +45,9 @@ class SpeakerEntry:
     last_seen_time: float
     updates_received: int = 0  # face corrections applied to this speaker
     confirmed: bool = False  # True after enough updates, see SPEAKER_CONFIRMATION
-    frames_processed_since_created: int = 0  # video frames processed since this speaker was added
+    frames_processed_since_created: int = (
+        0  # video frames processed since this speaker was added
+    )
 
 
 class Filter:
@@ -94,14 +96,14 @@ class Filter:
         self._speakers = []
         self._next_speaker_id = 0
 
+    # ---------------------------------------------------------------------------
+    # speaker registry
+    # ---------------------------------------------------------------------------
+
     @property
     def speakers(self):
         """read only view of the registry, change it only with the methods below"""
         return tuple(self._speakers)
-
-    # ---------------------------------------------------------------------------
-    # speaker registry
-    # ---------------------------------------------------------------------------
 
     def add_speaker(self, face):
         """
@@ -113,7 +115,7 @@ class Filter:
             self.filter_funcs,
             "face_cam_to_world",
             x_imu=self.x[:LEN_X_IMU],
-            y_face=self._concat_face_pos_and_quat(face),
+            y_face=face.measurement_vector(),
         ).flatten()  # [p_s; q_s], world frame
 
         x_s_init = np.zeros(LEN_X_S)
@@ -168,18 +170,12 @@ class Filter:
         ]
         return np.array(predicted_positions).reshape(-1, 3)
 
-    def _concat_face_pos_and_quat(self, face):
-        return np.concatenate([face.position, face.orientation])
-
     # ---------------------------------------------------------------------------
     # processing one sample at a time
     # ---------------------------------------------------------------------------
 
-    def process_imu_sample(
-        self, data_row, sample_index, faces=None, calibration_dt=CALIBRATION_DT
-    ):
-        # faces: detected faces (list of Face) of the video frame since the last imu sample,
-        # None if there was no frame (not used yet)
+    def process_imu_sample(self, data_row, calibration_dt=CALIBRATION_DT):
+        """one imu row: calibration, or prediction and (if the accel matches gravity) gravity correction"""
         # prepare all inputs
         timestamp = data_row["timestamp [ns]"] / 1e9
 
@@ -191,8 +187,8 @@ class Filter:
         gyro_in_rad_s = np.deg2rad(gyro_in_deg_s)
         # fmt: on
 
-        accel_matches_gravity, accel_norm, gyro_norm = self._accel_matches_gravity(
-            accel_in_m_ss, gyro_in_rad_s
+        accel_matches_gravity, accel_norm, gyro_norm = (
+            self._accel_magnitude_matches_gravity(accel_in_m_ss, gyro_in_rad_s)
         )
 
         if not self.start_time:
@@ -209,44 +205,7 @@ class Filter:
             self._prediction_step(accel_in_m_ss, gyro_in_rad_s, dt)
 
             if accel_matches_gravity:
-                # print(f"\ntriggering gravity correction step at sample {sample_index}")
                 self._correction_step(MeasurementType.GRAVITY, accel_in_m_ss)
-
-            if faces is not None:  # a video frame arrived, with or without faces
-                # every speaker known before this frame had one more chance to be detected
-                for entry in self._speakers:
-                    entry.frames_processed_since_created += 1
-
-            if faces:  # None (no frame) and [] (frame without faces) both skip
-                measured_positions = np.array([face.position for face in faces])
-                pairs = assign_faces_to_speakers(
-                    measured_positions, self._predicted_speaker_positions_in_camera()
-                )
-
-                # paired faces: one face correction per pair, sequentially
-                for face_index, speaker_index in pairs:
-                    self._correction_step(
-                        MeasurementType.FACE,
-                        self._concat_face_pos_and_quat(faces[face_index]),
-                        speaker_index,
-                    )
-
-                # unpaired faces become new speakers, after the corrections (imu pose already updated)
-                paired_face_indices = {face_index for face_index, _ in pairs}
-                for face_index, face in enumerate(faces):
-                    if face_index not in paired_face_indices:
-                        self.add_speaker(face)
-
-            if faces is not None:
-                # tentative speakers that were not confirmed in time are removed,
-                # from back to front so the indices of the remaining ones stay valid
-                for speaker_index in reversed(range(len(self._speakers))):
-                    entry = self._speakers[speaker_index]
-                    if (
-                        not entry.confirmed
-                        and entry.frames_processed_since_created >= SPEAKER_CONFIRMATION["within frames"]
-                    ):
-                        self.remove_speaker(speaker_index)
 
         neon_orientation_estimate = [
             data_row["roll [deg]"],
@@ -272,7 +231,54 @@ class Filter:
 
         self.previous_time = self.current_time
 
-    def _accel_matches_gravity(self, accel_in_m_ss, gyro_in_rad_s):
+    def process_face_measurement(self, faces):
+        """
+        one video frame: face corrections (incl. assignment) on the current a priori state,
+        i.e. the state predicted to the last imu sample before the frame, no extra prediction
+        to the frame timestamp (simplification, dt <= ~9 ms at ~110 Hz imu)
+        faces: detected faces (list of Face) of the frame, [] if the frame has no faces
+        """
+        if not self.calibration_complete:
+            raise RuntimeError(
+                "face detections can only be processed after the imu calibration"
+            )
+
+        # every speaker known before this frame had one more chance to be detected
+        for entry in self._speakers:
+            entry.frames_processed_since_created += 1
+
+        if faces:
+            measured_positions = np.array([face.position for face in faces])
+            pairs = assign_faces_to_speakers(
+                measured_positions, self._predicted_speaker_positions_in_camera()
+            )
+
+            # paired faces: one face correction per pair, sequentially
+            for face_index, speaker_index in pairs:
+                self._correction_step(
+                    MeasurementType.FACE,
+                    faces[face_index].measurement_vector(),
+                    speaker_index,
+                )
+
+            # unpaired faces become new speakers, after the corrections (imu pose already updated)
+            paired_face_indices = {face_index for face_index, _ in pairs}
+            for face_index, face in enumerate(faces):
+                if face_index not in paired_face_indices:
+                    self.add_speaker(face)
+
+        # tentative speakers that were not confirmed in time are removed,
+        # from back to front so the indices of the remaining ones stay valid
+        for speaker_index in reversed(range(len(self._speakers))):
+            entry = self._speakers[speaker_index]
+            if (
+                not entry.confirmed
+                and entry.frames_processed_since_created
+                >= SPEAKER_CONFIRMATION["within frames"]
+            ):
+                self.remove_speaker(speaker_index)
+
+    def _accel_magnitude_matches_gravity(self, accel_in_m_ss, gyro_in_rad_s):
         """does the accelerometer seem to measure nothing but gravity (no linear acceleration)?
         moving with constant velocity is fine, only then the gravity update is valid
         - the accel norm has to be close to g (blind to small horizontal accelerations, ||g + a_h|| ~ g + a_h^2 / 2g)
@@ -313,8 +319,12 @@ class Filter:
         self._initialize_state_x()
 
         # sample frequency from the timestamps: N samples in the buffer span N - 1 intervals
-        self.imu_sample_freq = (len(self.accel_calibration_buffer) - 1) / self.elapsed_time
-        print(f"imu sample frequency measured during calibration: {self.imu_sample_freq:.1f} Hz")
+        self.imu_sample_freq = (
+            len(self.accel_calibration_buffer) - 1
+        ) / self.elapsed_time
+        print(
+            f"imu sample frequency measured during calibration: {self.imu_sample_freq:.1f} Hz"
+        )
 
         self.calibration_complete = True
         """
@@ -367,7 +377,9 @@ class Filter:
             self.filter_funcs, self.x, u, dt
         )  # quaternions normalized
 
-        JQJ_T = build_JQJ_T(self.filter_funcs, number_of_speakers(self.x), self.imu_sample_freq)
+        JQJ_T = build_JQJ_T(
+            self.filter_funcs, number_of_speakers(self.x), self.imu_sample_freq
+        )
         self.P = F @ self.P @ F.T + JQJ_T
 
     # ---------------------------------------------------------------------------

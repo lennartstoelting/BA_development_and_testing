@@ -66,16 +66,16 @@ COLUMNS_TO_KEEP_FROM_RAW_DATA = [
 
 
 def main():
-    # find recordings, ask user which one to run and how long the section should be
+    # -----------------------------------------------------------------------
+    # input preparation
+    # -----------------------------------------------------------------------
+
     recording_dirs = find_recording_dirs(RECORDINGS_DIR, IMU_FILE_NAME)
-
     selected_recording_dir = prompt_recording_selection(recording_dirs)
-    all_imu_data = pd.read_csv(selected_recording_dir / IMU_FILE_NAME, engine="python")
-
     section_length_seconds = prompt_section_length()
-    imu_data_section = cut_to_section(all_imu_data, section_length_seconds)
 
-    # prune unused data columns and cut to the selected section
+    all_imu_data = pd.read_csv(selected_recording_dir / IMU_FILE_NAME, engine="python")
+    imu_data_section = cut_to_section(all_imu_data, section_length_seconds)
     imu_data = imu_data_section[COLUMNS_TO_KEEP_FROM_RAW_DATA]
 
     timer = Timer()
@@ -91,70 +91,77 @@ def main():
     # int64 ns, iterrows would turn them into floats and round them
     imu_timestamps = imu_data["timestamp [ns]"].to_numpy()
 
-    print("running filter...")
-    # two pointers: next imu sample and next video frame,
-    # the filter runs once per imu sample, a frame is applied with the next imu sample after it
-    imu_sample_index = 0
-    frame_index = 0
-    # loaded once: InspireFace session, camera calibration, 3D face model
+    # -----------------------------------------------------------------------
+    # filter loop
+    # -----------------------------------------------------------------------
+
     detector = FaceDetector(selected_recording_dir / CALIBRATION_FILE_NAME)
+    # two pointers: next imu sample and next video frame, whichever was recorded first is processed next,
+    # at the same timestamp the imu sample goes first, the loop stops when either stream runs out
+    imu_sample_index = 0
+    video_frame_index = 0
+    # loaded once: InspireFace session, camera calibration, 3D face model
     progress_bar = tqdm(total=len(imu_data), unit=" sample")
     try:
-        while imu_sample_index < len(imu_data):
-            frame_is_due = (
-                frame_index < len(frame_timestamps)
-                and frame_timestamps[frame_index] <= imu_timestamps[imu_sample_index]
+        print("running filter...")
+        while imu_sample_index < len(imu_data) and video_frame_index < len(
+            frame_timestamps
+        ):
+            imu_sample_is_next = (
+                imu_timestamps[imu_sample_index] <= frame_timestamps[video_frame_index]
             )
 
-            # None: no frame since the last imu sample, []: frame without faces
-            faces = None
-            if frame_is_due:
-                video.grab()  # next frame, decoded only when needed
-                # frames during the imu calibration are not usable yet
-                if esekf.calibration_complete:
-                    frame_was_decoded, image = video.retrieve()
-                    if frame_was_decoded:
-                        faces = detector.detect(image)
-                frame_index += 1
+            # process imu sample
 
-                # a second frame before the same imu sample means a gap in the imu data
-                if (
-                    frame_index < len(frame_timestamps)
-                    and frame_timestamps[frame_index] <= imu_timestamps[imu_sample_index]
-                ):
-                    raise RuntimeError(
-                        f"more than one video frame before imu sample {imu_sample_index} "
-                        f"(frames {frame_index - 1} and {frame_index}), check the imu data for gaps"
-                    )
+            if imu_sample_is_next:
+                esekf.process_imu_sample(imu_data.iloc[imu_sample_index])
+                imu_sample_index += 1
+                progress_bar.update(1)
+                continue
 
-            esekf.process_imu_sample(
-                imu_data.iloc[imu_sample_index],
-                imu_sample_index,
-                faces,
-            )
-            imu_sample_index += 1
-            progress_bar.update(1)
+            # process video frame
+
+            if not esekf.calibration_complete:
+                video.grab()  # skipped, but the video reader has to stay at the same frame
+                video_frame_index += 1
+                continue
+
+            frame_was_read, image = video.read()
+            if not frame_was_read:
+                raise RuntimeError(f"video frame {video_frame_index} could not be read")
+            faces = detector.detect(image)
+            esekf.process_face_measurement(faces)
+            video_frame_index += 1
+
     finally:
         progress_bar.close()
         video.release()
         detector.close()
-    print(f"filter finished {timer.check()}")
-    del timer
+        print(f"filter finished {timer.check()}")
+        del timer
 
-    # plot results
+    print_unused_data_summary(
+        imu_timestamps, imu_sample_index, frame_timestamps, video_frame_index
+    )
+
+    # -----------------------------------------------------------------------
+    # filter resultes
+    # -----------------------------------------------------------------------
+
     imu_history_file = (
         OUTPUT_DIR
         / selected_recording_dir.name
         / section_file_name(IMU_HISTORY_FILE_NAME, section_length_seconds)
     )
+    # the loop may stop before the last imu sample (video ended first), one history row per processed sample
     save_imu_history(
-        esekf.imu_history, imu_data["timestamp [ns]"].to_numpy(), imu_history_file
+        esekf.imu_history, imu_timestamps[: len(esekf.imu_history)], imu_history_file
     )
     plot_imu_history(imu_history_file, selected_recording_dir.name)
 
 
 # ---------------------------------------------------------------------------
-# loading the dilled filter functions (re-dilling them if missing or outdated)
+# prepare filter functions and recordings
 # ---------------------------------------------------------------------------
 
 
@@ -172,11 +179,6 @@ def load_or_redill_filter_funcs():
         return load_filter_funcs(DISCRETE_FILTER_FUNCS_FILE, FILTER_FUNCS_SOURCES)
 
 
-# ---------------------------------------------------------------------------
-# cutting a recording to the selected section
-# ---------------------------------------------------------------------------
-
-
 def cut_to_section(imu_data, section_length_seconds):
     """keep only the samples within the first section_length_seconds, None = whole recording"""
     if section_length_seconds is None:
@@ -189,6 +191,46 @@ def cut_to_section(imu_data, section_length_seconds):
 # ---------------------------------------------------------------------------
 # saving and plotting finished filter
 # ---------------------------------------------------------------------------
+
+
+def print_unused_data_summary(
+    imu_timestamps, imu_sample_index, frame_timestamps, video_frame_index
+):
+    """
+    the loop stops when one of the two streams runs out, the rest of the other one is left over,
+    the ratio of processed imu samples to video frames hints at gaps in either stream
+    """
+    imu_samples_left_over = len(imu_timestamps) - imu_sample_index
+    if imu_samples_left_over > 0:
+        imu_seconds_left_over = (
+            imu_timestamps[-1] - imu_timestamps[imu_sample_index]
+        ) / 1e9
+        print(
+            f"the filter ended with {imu_samples_left_over} imu samples left over, "
+            f"{imu_seconds_left_over:.2f} s of imu data were not processed"
+        )
+
+    video_frames_left_over = len(frame_timestamps) - video_frame_index
+    if video_frames_left_over > 0:
+        video_seconds_left_over = (
+            frame_timestamps[-1] - frame_timestamps[video_frame_index]
+        ) / 1e9
+        print(
+            f"the filter ended with {video_frames_left_over} video frames left over, "
+            f"{video_seconds_left_over:.2f} s of video were not processed"
+        )
+
+    # rough sanity check for big gaps: the imu starts ~1.3 to 1.9 s (~150 to 220 samples) before the
+    # first video frame, these samples are still processed (calibration), only left out of the ratio here
+    imu_samples_before_first_frame_estimate = 160
+    if video_frame_index > 0:
+        imu_samples_per_frame = (
+            imu_sample_index - imu_samples_before_first_frame_estimate
+        ) / video_frame_index
+        print(
+            f"for every video frame processed, there were roughly {imu_samples_per_frame:.2f} imu samples "
+            f"processed ({imu_sample_index} imu samples, {video_frame_index} video frames)"
+        )
 
 
 def save_imu_history(history_array, imu_timestamps, imu_history_file):

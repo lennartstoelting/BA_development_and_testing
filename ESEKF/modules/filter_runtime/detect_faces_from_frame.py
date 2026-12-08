@@ -40,6 +40,10 @@ class Face:
     position: np.ndarray  # nose tip [m], camera frame
     orientation: np.ndarray  # quaternion (qw, qx, qy, qz), camera frame
 
+    def measurement_vector(self):
+        """[position; orientation] = y_face, same layout as h_face in filter_defs"""
+        return np.concatenate([self.position, self.orientation])
+
 
 class FaceDetector:
     def __init__(self, calibration_path):
