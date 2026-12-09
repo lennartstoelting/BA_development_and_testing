@@ -58,6 +58,13 @@ SPEAKER_CONFIRMATION = {
     "within frames": 5,
 }
 
+# a confirmed speaker is removed again when it was not updated for this many video frames
+# (30 fps -> 900 frames = 30 s) or when it is further away from the imu than this (in meters)
+SPEAKER_REMOVAL = {
+    "unseen frames": 900,
+    "max distance": 20.0,
+}
+
 
 # ---------------------------------------------------------------------------
 # noise variances and initial variances (added to the components in filter_defs.py)

@@ -8,6 +8,7 @@ from modules.definitions.constants import (
     GRAVITY_MATCH_ACCEL_THRESHOLD,
     GRAVITY_MATCH_GYRO_THRESHOLD,
     SPEAKER_CONFIRMATION,
+    SPEAKER_REMOVAL,
     g2ms2,
 )
 from modules.definitions.filter_defs import (
@@ -48,6 +49,9 @@ class SpeakerEntry:
     confirmed: bool = False  # True after enough updates, see SPEAKER_CONFIRMATION
     frames_processed_since_created: int = (
         0  # video frames processed since this speaker was added
+    )
+    frames_since_last_seen: int = (
+        0  # video frames without an update, reset to 0 by every update
     )
 
 
@@ -143,6 +147,7 @@ class Filter:
     def _mark_speaker_seen(self, speaker_index):
         entry = self._speakers[speaker_index]
         entry.last_seen_time = self.current_time
+        entry.frames_since_last_seen = 0
         entry.updates_received += 1
         if entry.updates_received >= SPEAKER_CONFIRMATION["required updates"]:
             entry.confirmed = True
@@ -227,6 +232,7 @@ class Filter:
         faces: detected faces (list of Face) of the frame, [] if the frame has no faces
         frame_timestamp_ns: timestamp of the frame (.time file), only used for the filter history
         """
+
         if faces:
             measured_positions = np.array([face.position for face in faces])
             predicted_positions = np.array(
@@ -254,17 +260,30 @@ class Filter:
 
         # every speaker known before this frame had one more chance to be detected
         for entry in self._speakers:
+            entry.frames_since_last_seen += 1
             entry.frames_processed_since_created += 1
 
-        # tentative speakers that were not confirmed in time are removed,
-        # from back to front so the indices of the remaining ones stay valid
+        # removed are tentative speakers that were not confirmed in time and confirmed speakers that
+        # were not seen for a long time or are too far away, from back to front so the indices stay valid
+        imu_position = self.x[get_def("imu position")["slice"]]
         for speaker_index in reversed(range(len(self._speakers))):
             entry = self._speakers[speaker_index]
-            if (
+            not_confirmed_in_time = (
                 not entry.confirmed
                 and entry.frames_processed_since_created
                 >= SPEAKER_CONFIRMATION["within frames"]
-            ):
+            )
+            unseen_too_long = (
+                entry.frames_since_last_seen >= SPEAKER_REMOVAL["unseen frames"]
+            )
+            speaker_position = speaker_block(self.x, speaker_index)[
+                get_def("speaker position")["slice"]
+            ]
+            too_far_away = (
+                np.linalg.norm(speaker_position - imu_position)
+                > SPEAKER_REMOVAL["max distance"]
+            )
+            if not_confirmed_in_time or unseen_too_long or too_far_away:
                 self.remove_speaker(speaker_index)
 
         self._log_full_state(frame_timestamp_ns)
