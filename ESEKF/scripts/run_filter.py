@@ -34,7 +34,6 @@ from modules.filter_runtime.func_and_matrix_assembly import (
     OutdatedFilterFuncsError,
     load_filter_funcs,
 )
-from modules.definitions.helper_funcs import Timer
 from modules.filter_runtime.recording_selection import (
     find_recording_dirs,
     prompt_recording_selection,
@@ -80,7 +79,6 @@ def main():
     imu_data_section = cut_to_section(all_imu_data, section_length_seconds)
     imu_data = imu_data_section[COLUMNS_TO_KEEP_FROM_RAW_DATA]
 
-    timer = Timer()
     filter_funcs = load_or_redill_filter_funcs()
     esekf = Filter(filter_funcs)
 
@@ -108,7 +106,7 @@ def main():
     video_frame_index = 0
     # loaded once: InspireFace session, camera calibration, 3D face model
     print("running filter...")
-    progress_bar = tqdm(total=len(imu_data), unit=" sample")
+    progress_bar = tqdm(total=len(frame_timestamps), unit=" frame")
     try:
         while imu_sample_index < len(imu_data) and video_frame_index < len(
             frame_timestamps
@@ -124,7 +122,6 @@ def main():
                     imu_data.iloc[imu_sample_index], imu_timestamps[imu_sample_index]
                 )
                 imu_sample_index += 1
-                progress_bar.update(1)
                 continue
 
             # process video frame
@@ -132,6 +129,7 @@ def main():
             if not esekf.calibration_complete:
                 video.grab()  # skipped, but the video reader has to stay at the same frame
                 video_frame_index += 1
+                progress_bar.update(1)
                 continue
 
             frame_was_read, image = video.read()
@@ -140,20 +138,19 @@ def main():
             faces = detector.detect(image)
             esekf.process_face_measurement(faces, frame_timestamps[video_frame_index])
             video_frame_index += 1
+            progress_bar.update(1)
 
     finally:
         progress_bar.close()
         video.release()
         detector.close()
         print(CONSOLE_DIVIDER)
-        print(f"filter finished {timer.check()}")
-        del timer
 
     print_unused_data_summary(
         imu_timestamps, imu_sample_index, frame_timestamps, video_frame_index
     )
     print(
-        f"There were a total of {esekf._next_speaker_id} faces detected after the assignment matched each detection"
+        f"There were a total of {esekf._next_speaker_id} faces detected (counting tentative)\nafter the assignment matched each detection"
     )
 
     # -----------------------------------------------------------------------
