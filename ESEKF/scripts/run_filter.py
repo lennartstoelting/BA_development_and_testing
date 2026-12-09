@@ -29,7 +29,7 @@ from esekf_config import (
 from modules.definitions.filter_defs import get_def
 from modules.filter_runtime.detect_faces_from_frame import FaceDetector
 from modules.filter_runtime.filter_class import Filter
-from modules.filter_runtime.matrix_assembly import (
+from modules.filter_runtime.func_and_matrix_assembly import (
     OutdatedFilterFuncsError,
     load_filter_funcs,
 )

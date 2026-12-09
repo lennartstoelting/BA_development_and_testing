@@ -19,7 +19,7 @@ from modules.definitions.filter_defs import (
 )
 from modules.definitions.helper_funcs import R, normalize_vector
 from modules.filter_runtime.face_assignment import assign_faces_to_speakers
-from modules.filter_runtime.matrix_assembly import (
+from modules.filter_runtime.func_and_matrix_assembly import (
     append_speaker_block,
     build_F,
     build_H,
@@ -67,7 +67,7 @@ class Filter:
             "slice"
         ]
 
-        # dict of lambdified functions, loaded with matrix_assembly.load_filter_funcs()
+        # dict of lambdified functions, loaded with func_and_matrix_assembly.load_filter_funcs()
         self.filter_funcs = filter_funcs
 
         self.P = build_P0(0)

@@ -7,7 +7,7 @@ and dills them into two pkl (esekf_config.py), both as
 
 - what is in "funcs" and how to call it: modules/filter_defs.py
   (DISCRETE_FILTER_FUNCS, CONTINUOUS_FILTER_FUNCS, MEASUREMENT_FUNCS)
-- how the blocks get assembled for N speakers at runtime: modules/matrix_assembly.py
+- how the blocks get assembled for N speakers at runtime: modules/filter_runtime/func_and_matrix_assembly.py
 - rerun this script after every change in one of FILTER_FUNCS_SOURCES (esekf_config.py),
   loading an outdated pkl raises an error because the hash doesn't match anymore
 """
@@ -170,7 +170,7 @@ def derive_measurement_expressions():
     q_h_face = q_h_s.subs(IMU_CAM_SUBS)
 
     # prediction h stays the full quaternion (7 values),
-    # the residual (see matrix_assembly.residual) and therefore H are 3 + 3 dimensional
+    # the residual (see func_and_matrix_assembly.residual) and therefore H are 3 + 3 dimensional
     len_delta_x_imu = get_def("imu error state")["len"]
     H_face = sym.Matrix.vstack(
         measurement_jacobian(p_h_face, x_imu_s, x_imu_s_true, delta_x_imu_s),
