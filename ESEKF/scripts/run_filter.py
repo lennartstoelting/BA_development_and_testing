@@ -92,6 +92,10 @@ def main():
         raise FileNotFoundError(selected_recording_dir / SCENE_VIDEO_FILE_NAME)
     # int64 ns, iterrows would turn them into floats and round them
     imu_timestamps = imu_data["timestamp [ns]"].to_numpy()
+    if section_length_seconds is not None:
+        # the video is cut at the end of the imu section, so only the few imu samples
+        # after the last video frame are left over, not the rest of the video
+        frame_timestamps = frame_timestamps[frame_timestamps <= imu_timestamps[-1]]
 
     # -----------------------------------------------------------------------
     # filter loop
