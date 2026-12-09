@@ -5,6 +5,8 @@ Shared by the scripts (run_filter.py, run_face_detection.py, draw_poses_on_video
 
 import sys
 
+CONSOLE_DIVIDER = "\n ============\n"
+
 
 def find_recording_dirs(recordings_dir, required_file_pattern) -> list:
     """
@@ -44,7 +46,8 @@ def prompt_recording_selection(recording_dirs):
         selected_dir = recording_dirs[0]
         print("Invalid selection! Defaulting to index 0, reading recording:")
 
-    print(f'\n > "{selected_dir.name}"\n\n ============\n')
+    print(f'\n > "{selected_dir.name}"')
+    print(CONSOLE_DIVIDER)
     return selected_dir
 
 
@@ -65,7 +68,8 @@ def prompt_file_selection(files):
         selected_file = files[0]
         print("Invalid selection! Defaulting to index 0, reading file:")
 
-    print(f'\n > "{selected_file.name}"\n\n ============\n')
+    print(f'\n > "{selected_file.name}"')
+    print(CONSOLE_DIVIDER)
     return selected_file
 
 
@@ -93,9 +97,11 @@ def prompt_section_length(default_length_seconds=60):
             section_length_seconds = default_length_seconds
 
     if section_length_seconds == 0:
-        print("\n > whole recording\n\n ============\n")
+        print("\n > whole recording")
+        print(CONSOLE_DIVIDER)
         return None
-    print(f"\n > first {section_length_seconds} s\n\n ============\n")
+    print(f"\n > first {section_length_seconds} s")
+    print(CONSOLE_DIVIDER)
     return section_length_seconds
 
 

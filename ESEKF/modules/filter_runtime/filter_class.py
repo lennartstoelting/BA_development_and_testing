@@ -33,6 +33,7 @@ from modules.filter_runtime.func_and_matrix_assembly import (
     predict_nominal_state,
     remove_speaker_block,
     residual,
+    speaker_block,
 )
 
 
@@ -82,7 +83,8 @@ class Filter:
         self.accel_calibration_buffer = []
         self.gyro_calibration_buffer = []
 
-        self.imu_history = []
+        self.imu_history = []  # one row per imu sample, imu state only
+        self.filter_history = []  # one block of rows per video frame, full state
 
         # speaker registry: index in this list = index of the speaker block in x and P
         self._speakers = []
@@ -149,10 +151,16 @@ class Filter:
     # processing one sample at a time
     # ---------------------------------------------------------------------------
 
-    def process_imu_sample(self, data_row, calibration_dt=CALIBRATION_DT):
-        """one imu row: calibration, or prediction and (if the accel matches gravity) gravity correction"""
+    def process_imu_sample(
+        self, data_row, imu_timestamp_ns, calibration_dt=CALIBRATION_DT
+    ):
+        """
+        one imu row: calibration, or prediction and (if the accel matches gravity) gravity correction
+        imu_timestamp_ns: timestamp of the imu sample as int, passed separately because
+        data_row (pandas row with float columns) holds it as a float with ~256 ns rounding
+        """
         # prepare all inputs
-        timestamp = data_row["timestamp [ns]"] / 1e9
+        timestamp = imu_timestamp_ns / 1e9
 
         # fmt: off
         accel_in_g = np.array([data_row[f"acceleration {i} [g]"] for i in ["x", "y", "z"]])
@@ -188,30 +196,36 @@ class Filter:
             data_row["yaw [deg]"],
         ]
 
+        # the int timestamp stays outside of np.hstack, the float array would round it
         self.imu_history.append(
-            np.hstack(
-                [
-                    # fmt: off
-                    self.x[:LEN_X_IMU].copy(),  # imu state only, speakers will get their own history
-                    *[accel_in_m_ss, gyro_in_rad_s],  # raw imu sensor measurements (units converted)
-                    *[accel_norm, GRAVITY_MATCH_ACCEL_THRESHOLD],  # accel gravity match check
-                    *[gyro_norm, GRAVITY_MATCH_GYRO_THRESHOLD],  # gyro gravity match check
-                    np.linalg.slogdet(self.P[:LEN_DELTA_X_IMU, :LEN_DELTA_X_IMU])[1],  # log det of the imu block of P
-                    neon_orientation_estimate,  # neon glasses orientation estimate
-                    self.elapsed_time,
-                    # fmt: on
-                ]
-            )
+            [
+                imu_timestamp_ns,
+                self.elapsed_time,
+                *np.hstack(
+                    [
+                        # fmt: off
+                        self.x[:LEN_X_IMU].copy(),  # imu state only, speakers are in the filter history
+                        *[accel_in_m_ss, gyro_in_rad_s],  # raw imu sensor measurements (units converted)
+                        *[accel_norm, GRAVITY_MATCH_ACCEL_THRESHOLD],  # accel gravity match check
+                        *[gyro_norm, GRAVITY_MATCH_GYRO_THRESHOLD],  # gyro gravity match check
+                        np.linalg.slogdet(self.P[:LEN_DELTA_X_IMU, :LEN_DELTA_X_IMU])[1],  # log det of the imu block of P
+                        neon_orientation_estimate,
+                        # neon glasses orientation estimate
+                        # fmt: on
+                    ]
+                ),
+            ]
         )
 
         self.previous_time = self.current_time
 
-    def process_face_measurement(self, faces):
+    def process_face_measurement(self, faces, frame_timestamp_ns):
         """
         one video frame: face corrections (incl. assignment) on the current a priori state,
         i.e. the state predicted to the last imu sample before the frame, no extra prediction
         to the frame timestamp (simplification, dt <= ~9 ms at ~110 Hz imu)
         faces: detected faces (list of Face) of the frame, [] if the frame has no faces
+        frame_timestamp_ns: timestamp of the frame (.time file), only used for the filter history
         """
         if faces:
             measured_positions = np.array([face.position for face in faces])
@@ -252,6 +266,31 @@ class Filter:
                 >= SPEAKER_CONFIRMATION["within frames"]
             ):
                 self.remove_speaker(speaker_index)
+
+        self._log_full_state(frame_timestamp_ns)
+
+    def _log_full_state(self, frame_timestamp_ns):
+        """
+        imu and all speakers after one video frame, one row each:
+        [timestamp_ns, elapsed_time, state_part, speaker_id, *state], the speaker state
+        (p_s, v_s, q_s) fills the first LEN_X_S state columns, the bias columns stay empty (nan)
+        """
+        frame_elapsed_time = frame_timestamp_ns / 1e9 - self.start_time
+        self.filter_history.append(
+            [frame_timestamp_ns, frame_elapsed_time, "imu", None, *self.x[:LEN_X_IMU]]
+        )
+        for speaker_index, entry in enumerate(self._speakers):
+            speaker_state = speaker_block(self.x, speaker_index)
+            self.filter_history.append(
+                [
+                    frame_timestamp_ns,
+                    frame_elapsed_time,
+                    "speaker" if entry.confirmed else "speaker (tentative)",
+                    entry.speaker_id,
+                    *speaker_state,
+                    *[np.nan] * (LEN_X_IMU - LEN_X_S),
+                ]
+            )
 
     def _accel_magnitude_matches_gravity(self, accel_in_m_ss, gyro_in_rad_s):
         """does the accelerometer seem to measure nothing but gravity (no linear acceleration)?

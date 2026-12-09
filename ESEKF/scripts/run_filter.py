@@ -18,6 +18,7 @@ from tqdm import tqdm
 from esekf_config import (
     CALIBRATION_FILE_NAME,
     DISCRETE_FILTER_FUNCS_FILE,
+    FILTER_HISTORY_FILE_NAME,
     FILTER_FUNCS_SOURCES,
     IMU_HISTORY_FILE_NAME,
     OUTPUT_DIR,
@@ -39,6 +40,7 @@ from modules.filter_runtime.recording_selection import (
     prompt_recording_selection,
     prompt_section_length,
     section_file_name,
+    CONSOLE_DIVIDER,
 )
 from modules.visualization.plot_filter_results_imu import (
     orientation_panel,
@@ -101,9 +103,9 @@ def main():
     imu_sample_index = 0
     video_frame_index = 0
     # loaded once: InspireFace session, camera calibration, 3D face model
+    print("running filter...")
     progress_bar = tqdm(total=len(imu_data), unit=" sample")
     try:
-        print("running filter...")
         while imu_sample_index < len(imu_data) and video_frame_index < len(
             frame_timestamps
         ):
@@ -114,7 +116,9 @@ def main():
             # process imu sample
 
             if imu_sample_is_next:
-                esekf.process_imu_sample(imu_data.iloc[imu_sample_index])
+                esekf.process_imu_sample(
+                    imu_data.iloc[imu_sample_index], imu_timestamps[imu_sample_index]
+                )
                 imu_sample_index += 1
                 progress_bar.update(1)
                 continue
@@ -130,18 +134,22 @@ def main():
             if not frame_was_read:
                 raise RuntimeError(f"video frame {video_frame_index} could not be read")
             faces = detector.detect(image)
-            esekf.process_face_measurement(faces)
+            esekf.process_face_measurement(faces, frame_timestamps[video_frame_index])
             video_frame_index += 1
 
     finally:
         progress_bar.close()
         video.release()
         detector.close()
+        print(CONSOLE_DIVIDER)
         print(f"filter finished {timer.check()}")
         del timer
 
     print_unused_data_summary(
         imu_timestamps, imu_sample_index, frame_timestamps, video_frame_index
+    )
+    print(
+        f"There were a total of {esekf._next_speaker_id} faces detected after the assignment matched each detection"
     )
 
     # -----------------------------------------------------------------------
@@ -153,11 +161,16 @@ def main():
         / selected_recording_dir.name
         / section_file_name(IMU_HISTORY_FILE_NAME, section_length_seconds)
     )
-    # the loop may stop before the last imu sample (video ended first), one history row per processed sample
-    save_imu_history(
-        esekf.imu_history, imu_timestamps[: len(esekf.imu_history)], imu_history_file
+    save_imu_history(esekf.imu_history, imu_history_file)
+
+    filter_history_file = (
+        OUTPUT_DIR
+        / selected_recording_dir.name
+        / section_file_name(FILTER_HISTORY_FILE_NAME, section_length_seconds)
     )
-    plot_imu_history(imu_history_file, selected_recording_dir.name)
+    save_filter_history(esekf.filter_history, filter_history_file)
+
+    # plot_imu_history(imu_history_file, selected_recording_dir.name)
 
 
 # ---------------------------------------------------------------------------
@@ -233,7 +246,7 @@ def print_unused_data_summary(
         )
 
 
-def save_imu_history(history_array, imu_timestamps, imu_history_file):
+def save_imu_history(history_array, imu_history_file):
 
     print("\n ============\n")
     print(" saving filter results to csv...")
@@ -264,17 +277,15 @@ def save_imu_history(history_array, imu_timestamps, imu_history_file):
     df = pd.DataFrame(
         history_array,
         columns=[
+            "timestamp_ns",
+            "elapsed_time",
             *state_columns,
             *imu_input_columns,
             *gravity_match_check_columns,
             "covariance_test",  # det P
             *neon_orientation_columns,
-            "elapsed_time",
         ],
     )
-    # added here and not in the filter history: the float history would round the ns timestamps,
-    # one history row per imu sample, so the rows match imu_data
-    df.insert(0, "timestamp_ns", imu_timestamps)
 
     # column order in the CSV: time, raw data and checks first, state last
     df = df[
@@ -290,6 +301,39 @@ def save_imu_history(history_array, imu_timestamps, imu_history_file):
     ]
     imu_history_file.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(imu_history_file, index=False)
+
+
+def save_filter_history(history_rows, filter_history_file):
+    """one block per processed video frame: one imu row, then one row per speaker"""
+
+    print("\n ============\n")
+    print(" saving filter history (imu and speakers per video frame) to csv...")
+
+    if not history_rows:
+        print("filter history is empty (no video frame processed), nothing saved")
+        return
+
+    # speaker rows use the first columns (p_s, v_s, q_s), the bias columns stay empty
+    state_columns = [
+        dim
+        for comp in get_def("imu nominal state")["components"]
+        for dim in get_def(comp["name"])["dims"]
+    ]
+    df = pd.DataFrame(
+        history_rows,
+        columns=[
+            "timestamp_ns",
+            "elapsed_time",
+            "state_part",
+            "speaker_id",
+            *state_columns,
+        ],
+    )
+    df["speaker_id"] = df["speaker_id"].astype(
+        "Int64"
+    )  # empty for imu rows, no float ids
+    filter_history_file.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(filter_history_file, index=False)
 
 
 def plot_imu_history(imu_history_file, title):
