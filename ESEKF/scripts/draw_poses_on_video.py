@@ -2,7 +2,7 @@
 Draws the face poses of one face_detections*.csv (written by run_face_detection.py)
 onto the Neon scene video of that recording: axes on the nose tip plus p, d and yaw/pitch/roll.
 The video starts at frame 0 and ends at the last frame index in the CSV,
-saved to out/<recording name>/<csv name>.mp4
+saved to out/intermediate tests/<recording name>/<csv name>.mp4
 
 The original video is only read, never written.
 """
@@ -15,7 +15,7 @@ from tqdm import tqdm
 from esekf_config import (
     CALIBRATION_FILE_NAME,
     FACE_DETECTIONS_FILE_NAME,
-    OUTPUT_DIR,
+    INTERMEDIATE_TESTS_DIR,
     RECORDINGS_DIR,
     SCENE_VIDEO_FILE_NAME,
 )
@@ -35,8 +35,8 @@ FACE_DETECTIONS_FILE_PATTERN = FACE_DETECTIONS_FILE_NAME.replace(".csv", "*.csv"
 
 
 def main():
-    # only recordings in out/ that already have face detections, then one of their CSVs
-    output_recording_dirs = find_recording_dirs(OUTPUT_DIR, FACE_DETECTIONS_FILE_PATTERN)
+    # only recordings in out/intermediate tests/ that already have face detections, then one of their CSVs
+    output_recording_dirs = find_recording_dirs(INTERMEDIATE_TESTS_DIR, FACE_DETECTIONS_FILE_PATTERN)
     selected_output_dir = prompt_recording_selection(output_recording_dirs)
     face_detection_files = sorted(selected_output_dir.glob(FACE_DETECTIONS_FILE_PATTERN))
     input_csv_path = prompt_file_selection(face_detection_files)

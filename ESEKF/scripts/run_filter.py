@@ -4,11 +4,12 @@ The bridge between
 - the recording files
 - the filter instance
 - implemented theory
-- plotting tools
 
 This file should not contain any of the actual mathematical operations being performed by the filter,
 it's only the connection between processes
 """
+
+import time
 
 import cv2
 import numpy as np
@@ -21,7 +22,7 @@ from esekf_config import (
     FILTER_HISTORY_FILE_NAME,
     FILTER_FUNCS_SOURCES,
     IMU_HISTORY_FILE_NAME,
-    OUTPUT_DIR,
+    INTERMEDIATE_TESTS_DIR,
     IMU_FILE_NAME,
     RECORDINGS_DIR,
     SCENE_VIDEO_FILE_NAME,
@@ -40,11 +41,6 @@ from modules.filter_runtime.recording_selection import (
     prompt_section_length,
     section_file_name,
     CONSOLE_DIVIDER,
-)
-from modules.visualization.plot_filter_results_imu import (
-    orientation_panel,
-    panel,
-    plot_grid,
 )
 
 COLUMNS_TO_KEEP_FROM_RAW_DATA = [
@@ -75,6 +71,42 @@ def main():
     selected_recording_dir = prompt_recording_selection(recording_dirs)
     section_length_seconds = prompt_section_length()
 
+    esekf, _ = run_filter_on_recording(selected_recording_dir, section_length_seconds)
+
+    print(
+        f"There were a total of {esekf._next_speaker_id} faces detected (counting tentative)\nafter the assignment matched each detection"
+    )
+
+    # -----------------------------------------------------------------------
+    # filter resultes
+    # -----------------------------------------------------------------------
+
+    imu_history_file = (
+        INTERMEDIATE_TESTS_DIR
+        / selected_recording_dir.name
+        / section_file_name(IMU_HISTORY_FILE_NAME, section_length_seconds)
+    )
+    save_imu_history(esekf.imu_history, imu_history_file)
+
+    filter_history_file = (
+        INTERMEDIATE_TESTS_DIR
+        / selected_recording_dir.name
+        / section_file_name(FILTER_HISTORY_FILE_NAME, section_length_seconds)
+    )
+    save_filter_history(esekf.filter_history, filter_history_file)
+
+
+# ---------------------------------------------------------------------------
+# filter run over one recording
+# ---------------------------------------------------------------------------
+
+
+def run_filter_on_recording(selected_recording_dir, section_length_seconds):
+    """
+    runs the filter over the first section_length_seconds of one recording (None = whole recording),
+    returns the finished filter and the time (time.perf_counter, in s) at which each video frame
+    after the calibration was finished, run_all_recordings.py computes the fps from them
+    """
     all_imu_data = pd.read_csv(selected_recording_dir / IMU_FILE_NAME, engine="python")
     imu_data_section = cut_to_section(all_imu_data, section_length_seconds)
     imu_data = imu_data_section[COLUMNS_TO_KEEP_FROM_RAW_DATA]
@@ -104,6 +136,9 @@ def main():
     # at the same timestamp the imu sample goes first, the loop stops when either stream runs out
     imu_sample_index = 0
     video_frame_index = 0
+    frame_finished_times = (
+        []
+    )  # only frames after the calibration, the others are only skipped
     # loaded once: InspireFace session, camera calibration, 3D face model
     print("running filter...")
     progress_bar = tqdm(total=len(frame_timestamps), unit=" frame")
@@ -137,6 +172,7 @@ def main():
                 raise RuntimeError(f"video frame {video_frame_index} could not be read")
             faces = detector.detect(image)
             esekf.process_face_measurement(faces, frame_timestamps[video_frame_index])
+            frame_finished_times.append(time.perf_counter())
             video_frame_index += 1
             progress_bar.update(1)
 
@@ -149,29 +185,7 @@ def main():
     print_unused_data_summary(
         imu_timestamps, imu_sample_index, frame_timestamps, video_frame_index
     )
-    print(
-        f"There were a total of {esekf._next_speaker_id} faces detected (counting tentative)\nafter the assignment matched each detection"
-    )
-
-    # -----------------------------------------------------------------------
-    # filter resultes
-    # -----------------------------------------------------------------------
-
-    imu_history_file = (
-        OUTPUT_DIR
-        / selected_recording_dir.name
-        / section_file_name(IMU_HISTORY_FILE_NAME, section_length_seconds)
-    )
-    save_imu_history(esekf.imu_history, imu_history_file)
-
-    filter_history_file = (
-        OUTPUT_DIR
-        / selected_recording_dir.name
-        / section_file_name(FILTER_HISTORY_FILE_NAME, section_length_seconds)
-    )
-    save_filter_history(esekf.filter_history, filter_history_file)
-
-    # plot_imu_history(imu_history_file, selected_recording_dir.name)
+    return esekf, frame_finished_times
 
 
 # ---------------------------------------------------------------------------
@@ -203,7 +217,7 @@ def cut_to_section(imu_data, section_length_seconds):
 
 
 # ---------------------------------------------------------------------------
-# saving and plotting finished filter
+# saving finished filter
 # ---------------------------------------------------------------------------
 
 
@@ -249,7 +263,7 @@ def print_unused_data_summary(
 
 def save_imu_history(history_array, imu_history_file):
 
-    print("\n ============\n")
+    print(CONSOLE_DIVIDER)
     print(" saving filter results to csv...")
 
     if not history_array:
@@ -307,7 +321,7 @@ def save_imu_history(history_array, imu_history_file):
 def save_filter_history(history_rows, filter_history_file):
     """one block per processed video frame: one imu row, then one row per speaker"""
 
-    print("\n ============\n")
+    print(CONSOLE_DIVIDER)
     print(" saving filter history (imu and speakers per video frame) to csv...")
 
     if not history_rows:
@@ -335,48 +349,6 @@ def save_filter_history(history_rows, filter_history_file):
     )  # empty for imu rows, no float ids
     filter_history_file.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(filter_history_file, index=False)
-
-
-def plot_imu_history(imu_history_file, title):
-
-    print("\n ============\n")
-    print(" plotting filter results from csv (press q in plot window to exit)...")
-
-    plots = {
-        # fmt: off
-        "input and states with covariance": [
-            ["imu accelerometer", "imu gyroscope"],
-            ["imu velocity", orientation_panel()],
-            ["imu position", panel(("covariance_test", "det P"), ylabel="log scale"),],
-            ["imu accel bias", "imu gyro bias"],
-        ],
-        # fmt: on
-        "correction trigger accel and gyro norm": [
-            ["imu accelerometer", "imu gyroscope"],
-            [
-                panel(
-                    ("accel_threshold", "accel_threshold"),
-                    ("accel_norm", r"$|(\|a\| - g)|$"),
-                ),
-                panel(
-                    ("gyro_threshold", "gyro_threshold"),
-                    ("gyro_norm", r"$\|\omega\|$"),
-                ),
-            ],
-        ],
-        "orientation closeup": [
-            [orientation_panel(angles=("roll", "pitch"))],
-            [orientation_panel(angles=("neon_roll", "neon_pitch"))],
-        ],
-    }
-
-    for name, layout in plots.items():
-        if name in (
-            "input and states with covariance",
-            "correction trigger accel and gyro norm",
-            "orientation closeup",
-        ):
-            plot_grid(imu_history_file, layout, f"file: {title}\n{name}")
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ FaceDetector (modules/detect_faces_from_frame.py: InspireFace dense landmarks + 
 against the MediaPipe canonical face model)
 -> position p and orientation q of every face in the camera frame (OpenCV: x right, y down,
 z forward), one CSV row per face,
-saved to out/<recording name>/face_detections.csv
+saved to out/intermediate tests/<recording name>/face_detections.csv
 
 The original video is only read, never written.
 """
@@ -19,7 +19,7 @@ from tqdm import tqdm
 from esekf_config import (
     CALIBRATION_FILE_NAME,
     FACE_DETECTIONS_FILE_NAME,
-    OUTPUT_DIR,
+    INTERMEDIATE_TESTS_DIR,
     RECORDINGS_DIR,
     SCENE_VIDEO_FILE_NAME,
     SCENE_VIDEO_TIMESTAMPS_FILE_NAME,
@@ -120,7 +120,7 @@ def main():
 
         # write all collected faces at once, only after the whole section is processed
         output_csv_path = (
-            OUTPUT_DIR
+            INTERMEDIATE_TESTS_DIR
             / selected_recording_dir.name
             / section_file_name(FACE_DETECTIONS_FILE_NAME, section_length_seconds)
         )

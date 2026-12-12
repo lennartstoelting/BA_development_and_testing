@@ -18,10 +18,11 @@ INSPIREFACE_MODEL_DIR = Path(
     "~/.inspireface/ms/models/tunmxy--InspireFace/snapshots/master/Pikachu"
 ).expanduser()
 
-# out/filter_funcs/ for the recording independent pkl, plus one folder per recording
-# (out/<recording name>/) for everything that belongs to that recording
+# out/filter_funcs/ for the recording independent pkl,
+# out/intermediate tests/<recording name>/ for single test runs (run_filter.py, run_face_detection.py, ...)
 OUTPUT_DIR = PROJECT_ROOT / "out"
 FILTER_FUNCS_DIR = OUTPUT_DIR / "filter_funcs"
+INTERMEDIATE_TESTS_DIR = OUTPUT_DIR / "intermediate tests"
 IMU_HISTORY_FILE_NAME = "imu_history_110hz.csv"  # one row per imu sample, imu state only
 FILTER_HISTORY_FILE_NAME = "filter_history_30hz.csv"  # one block per video frame, imu and all speakers
 FACE_DETECTIONS_FILE_NAME = "face_detections.csv"

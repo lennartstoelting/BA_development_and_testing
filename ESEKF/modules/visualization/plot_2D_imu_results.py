@@ -1,5 +1,5 @@
 """
-Debug plots for the filter history CSV.
+Debug plots for the imu history CSV (imu_history_110hz*.csv), written by run_filter.py.
 
 Structure:
 - a *panel* is any function `panel(ax, df)` that draws one subplot
@@ -73,7 +73,9 @@ def panel(*series, ylabel=None):
     def draw(ax, df):
         for i, item in enumerate(series):
             column, label = item
-            ax.plot(df["elapsed_time"], df[column], label=label, color=COMPONENT_COLORS[i])
+            ax.plot(
+                df["elapsed_time"], df[column], label=label, color=COMPONENT_COLORS[i]
+            )
         if ylabel:
             ax.set_ylabel(ylabel)
 
@@ -116,3 +118,45 @@ def plot_grid(filter_output_file, layout, title, figsize=(16, 16)):
     fig.tight_layout(rect=[0, 0.03, 1, 0.97])
     fig.canvas.manager.full_screen_toggle()
     plt.show()
+
+
+# ---------------------------------------------------------------------------
+# predefined figures
+# ---------------------------------------------------------------------------
+
+
+def plot_imu_history(imu_history_file, title):
+
+    print("\n ============\n")
+    print(" plotting filter results from csv (press q in plot window to exit)...")
+
+    plots = {
+        # fmt: off
+        "input and states with covariance": [
+            ["imu accelerometer", "imu gyroscope"],
+            ["imu velocity", orientation_panel()],
+            ["imu position", panel(("covariance_test", "det P"), ylabel="log scale"),],
+            ["imu accel bias", "imu gyro bias"],
+        ],
+        # fmt: on
+        "correction trigger accel and gyro norm": [
+            ["imu accelerometer", "imu gyroscope"],
+            [
+                panel(
+                    ("accel_threshold", "accel_threshold"),
+                    ("accel_norm", r"$|(\|a\| - g)|$"),
+                ),
+                panel(
+                    ("gyro_threshold", "gyro_threshold"),
+                    ("gyro_norm", r"$\|\omega\|$"),
+                ),
+            ],
+        ],
+        "orientation closeup": [
+            [orientation_panel(angles=("roll", "pitch"))],
+            [orientation_panel(angles=("neon_roll", "neon_pitch"))],
+        ],
+    }
+
+    for name, layout in plots.items():
+        plot_grid(imu_history_file, layout, f"file: {title}\n{name}")
