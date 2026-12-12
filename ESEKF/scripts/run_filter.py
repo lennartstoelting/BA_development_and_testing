@@ -101,11 +101,14 @@ def main():
 # ---------------------------------------------------------------------------
 
 
-def run_filter_on_recording(selected_recording_dir, section_length_seconds):
+def run_filter_on_recording(
+    selected_recording_dir, section_length_seconds, progress_bar_position=0
+):
     """
     runs the filter over the first section_length_seconds of one recording (None = whole recording),
     returns the finished filter and the time (time.perf_counter, in s) at which each video frame
-    after the calibration was finished, run_all_recordings.py computes the fps from them
+    after the calibration was finished, run_all_recordings.py computes the fps from them,
+    progress_bar_position: line of the progress bar, so parallel runs do not draw over each other
     """
     all_imu_data = pd.read_csv(selected_recording_dir / IMU_FILE_NAME, engine="python")
     imu_data_section = cut_to_section(all_imu_data, section_length_seconds)
@@ -141,7 +144,12 @@ def run_filter_on_recording(selected_recording_dir, section_length_seconds):
     )  # only frames after the calibration, the others are only skipped
     # loaded once: InspireFace session, camera calibration, 3D face model
     print("running filter...")
-    progress_bar = tqdm(total=len(frame_timestamps), unit=" frame")
+    progress_bar = tqdm(
+        total=len(frame_timestamps),
+        unit=" frame",
+        desc=selected_recording_dir.name,
+        position=progress_bar_position,
+    )
     try:
         while imu_sample_index < len(imu_data) and video_frame_index < len(
             frame_timestamps
