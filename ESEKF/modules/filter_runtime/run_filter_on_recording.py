@@ -1,14 +1,12 @@
 """
-The bridge between
-- the user
-- the recording files
-- the filter instance
-- implemented theory
+Running the filter over one recording and saving its results, shared by
+scripts/single_runs/full esekf/run_filter.py (one recording) and scripts/batch_runs_in_parallel/run_filter_all_recordings.py (all recordings).
 
 This file should not contain any of the actual mathematical operations being performed by the filter,
-it's only the connection between processes
+it's only the connection between the recording files and the filter instance
 """
 
+import runpy
 import time
 
 import cv2
@@ -19,12 +17,9 @@ from tqdm import tqdm
 from esekf_config import (
     CALIBRATION_FILE_NAME,
     DISCRETE_FILTER_FUNCS_FILE,
-    FILTER_HISTORY_FILE_NAME,
     FILTER_FUNCS_SOURCES,
-    IMU_HISTORY_FILE_NAME,
-    INTERMEDIATE_TESTS_DIR,
     IMU_FILE_NAME,
-    RECORDINGS_DIR,
+    PROJECT_ROOT,
     SCENE_VIDEO_FILE_NAME,
     SCENE_VIDEO_TIMESTAMPS_FILE_NAME,
 )
@@ -35,13 +30,9 @@ from modules.filter_runtime.func_and_matrix_assembly import (
     OutdatedFilterFuncsError,
     load_filter_funcs,
 )
-from modules.filter_runtime.recording_selection import (
-    find_recording_dirs,
-    prompt_recording_selection,
-    prompt_section_length,
-    section_file_name,
-    CONSOLE_DIVIDER,
-)
+from modules.filter_runtime.recording_selection import CONSOLE_DIVIDER
+
+DILL_SCRIPT_FILE = PROJECT_ROOT / "scripts" / "dill_kinematics_and_matrices.py"
 
 COLUMNS_TO_KEEP_FROM_RAW_DATA = [
     # "recording id",
@@ -62,40 +53,6 @@ COLUMNS_TO_KEEP_FROM_RAW_DATA = [
 ]
 
 
-def main():
-    # -----------------------------------------------------------------------
-    # input preparation
-    # -----------------------------------------------------------------------
-
-    recording_dirs = find_recording_dirs(RECORDINGS_DIR, IMU_FILE_NAME)
-    selected_recording_dir = prompt_recording_selection(recording_dirs)
-    section_length_seconds = prompt_section_length()
-
-    esekf, _ = run_filter_on_recording(selected_recording_dir, section_length_seconds)
-
-    print(
-        f"There were a total of {esekf._next_speaker_id} faces detected (counting tentative)\nafter the assignment matched each detection"
-    )
-
-    # -----------------------------------------------------------------------
-    # filter resultes
-    # -----------------------------------------------------------------------
-
-    imu_history_file = (
-        INTERMEDIATE_TESTS_DIR
-        / selected_recording_dir.name
-        / section_file_name(IMU_HISTORY_FILE_NAME, section_length_seconds)
-    )
-    save_imu_history(esekf.imu_history, imu_history_file)
-
-    filter_history_file = (
-        INTERMEDIATE_TESTS_DIR
-        / selected_recording_dir.name
-        / section_file_name(FILTER_HISTORY_FILE_NAME, section_length_seconds)
-    )
-    save_filter_history(esekf.filter_history, filter_history_file)
-
-
 # ---------------------------------------------------------------------------
 # filter run over one recording
 # ---------------------------------------------------------------------------
@@ -107,7 +64,7 @@ def run_filter_on_recording(
     """
     runs the filter over the first section_length_seconds of one recording (None = whole recording),
     returns the finished filter and the time (time.perf_counter, in s) at which each video frame
-    after the calibration was finished, run_all_recordings.py computes the fps from them,
+    after the calibration was finished, run_filter_all_recordings.py computes the fps from them,
     progress_bar_position: line of the progress bar, so parallel runs do not draw over each other
     """
     all_imu_data = pd.read_csv(selected_recording_dir / IMU_FILE_NAME, engine="python")
@@ -139,9 +96,8 @@ def run_filter_on_recording(
     # at the same timestamp the imu sample goes first, the loop stops when either stream runs out
     imu_sample_index = 0
     video_frame_index = 0
-    frame_finished_times = (
-        []
-    )  # only frames after the calibration, the others are only skipped
+    # only frames after the calibration, the others are only skipped
+    frame_finished_times = []
     # loaded once: InspireFace session, camera calibration, 3D face model
     print("running filter...")
     progress_bar = tqdm(
@@ -208,10 +164,8 @@ def load_or_redill_filter_funcs():
         print(
             f"\n{error}\n -> re-dilling the filter functions, this takes a moment...\n"
         )
-        # imported only here, so sympy is only loaded when re-dilling is needed
-        from dill_kinematics_and_matrices import main as dill_filter_funcs
-
-        dill_filter_funcs()
+        # run as a script, so sympy is only loaded when re-dilling is needed
+        runpy.run_path(str(DILL_SCRIPT_FILE), run_name="__main__")
         return load_filter_funcs(DISCRETE_FILTER_FUNCS_FILE, FILTER_FUNCS_SOURCES)
 
 
@@ -357,7 +311,3 @@ def save_filter_history(history_rows, filter_history_file):
     )  # empty for imu rows, no float ids
     filter_history_file.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(filter_history_file, index=False)
-
-
-if __name__ == "__main__":
-    main()

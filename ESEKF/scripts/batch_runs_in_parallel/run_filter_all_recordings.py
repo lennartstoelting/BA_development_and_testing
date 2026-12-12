@@ -14,7 +14,6 @@ The version name is typed in by the user, an existing version folder is used aga
 The recordings run in parallel, so the fps are only a rough value, for exact fps run them one after another.
 """
 
-import sys
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
 
@@ -22,21 +21,21 @@ import numpy as np
 import pandas as pd
 
 from esekf_config import (
-    FILTER_FUNCS_DIR,
     FILTER_HISTORY_FILE_NAME,
     IMU_FILE_NAME,
     IMU_HISTORY_FILE_NAME,
-    INTERMEDIATE_TESTS_DIR,
+    NOT_A_VERSION_DIR_NAMES,
     OUTPUT_DIR,
     RECORDINGS_DIR,
 )
 from modules.filter_runtime.recording_selection import (
     CONSOLE_DIVIDER,
     find_recording_dirs,
+    prompt_new_or_existing_version,
     prompt_section_length,
     section_file_name,
 )
-from run_filter import (
+from modules.filter_runtime.run_filter_on_recording import (
     load_or_redill_filter_funcs,
     run_filter_on_recording,
     save_filter_history,
@@ -46,8 +45,6 @@ from run_filter import (
 DEFAULT_SECTION_LENGTH_SECONDS = 120
 REPORT_FILE_NAME = "report.csv"
 EVALUATION_DIR_NAME = "evaluation"
-# folders in out/ that are not versions
-NOT_A_VERSION_DIR_NAMES = [FILTER_FUNCS_DIR.name, INTERMEDIATE_TESTS_DIR.name]
 
 
 def main():
@@ -55,7 +52,7 @@ def main():
     # prompts
     # -----------------------------------------------------------------------
 
-    version_dir = OUTPUT_DIR / prompt_version_name()
+    version_dir = prompt_new_or_existing_version(OUTPUT_DIR, NOT_A_VERSION_DIR_NAMES)
     section_length_seconds = prompt_section_length(DEFAULT_SECTION_LENGTH_SECONDS)
     description = input("What changed in this version? (a few words): ").strip()
     print(CONSOLE_DIVIDER)
@@ -89,7 +86,9 @@ def main():
     # report
     # -----------------------------------------------------------------------
 
-    report_file = version_dir / section_file_name(REPORT_FILE_NAME, section_length_seconds)
+    report_file = version_dir / section_file_name(
+        REPORT_FILE_NAME, section_length_seconds
+    )
     header_lines = [
         f"version: {version_dir.name}",
         f"description: {description}",
@@ -102,41 +101,6 @@ def main():
     print(CONSOLE_DIVIDER)
     print(pd.DataFrame(report_rows).to_string(index=False))
     print(f"\nreport saved to {report_file}")
-
-
-# ---------------------------------------------------------------------------
-# prompts
-# ---------------------------------------------------------------------------
-
-
-def prompt_version_name():
-    """type a new version name or the name of an existing one, the folder is created later"""
-    existing_versions = sorted(
-        directory.name
-        for directory in OUTPUT_DIR.iterdir()
-        if directory.is_dir() and directory.name not in NOT_A_VERSION_DIR_NAMES
-    )
-    print("\nExisting versions:\n")
-    for version_name in existing_versions:
-        print(f"  {version_name}")
-    if not existing_versions:
-        print("  (none yet)")
-    print("\n q     - abort script")
-    version_name = input(
-        "\nType a new version name (e.g. v1 increased variance for Q) or an existing one: "
-    ).strip()
-
-    if version_name == "q":
-        sys.exit("\naborted script execution\n")
-    if version_name == "" or version_name in NOT_A_VERSION_DIR_NAMES:
-        sys.exit(f'\n"{version_name}" can not be used as a version name\n')
-
-    if version_name in existing_versions:
-        print(f'\n > existing version "{version_name}", files with the same length are overwritten')
-    else:
-        print(f'\n > new version "{version_name}"')
-    print(CONSOLE_DIVIDER)
-    return version_name
 
 
 # ---------------------------------------------------------------------------
@@ -158,7 +122,8 @@ def run_and_save_recording(
     recording_output_dir = version_dir / recording_dir.name
     save_imu_history(
         esekf.imu_history,
-        recording_output_dir / section_file_name(IMU_HISTORY_FILE_NAME, section_length_seconds),
+        recording_output_dir
+        / section_file_name(IMU_HISTORY_FILE_NAME, section_length_seconds),
     )
     save_filter_history(
         esekf.filter_history,
@@ -225,7 +190,9 @@ def speaker_id_counts(esekf):
         "ids all": esekf._next_speaker_id,
         "ids confirmed": confirmed_rows["speaker_id"].nunique(),
         "ids remaining at end": len(last_frame_rows),
-        "ids confirmed remaining at end": (last_frame_rows["state_part"] == "speaker").sum(),
+        "ids confirmed remaining at end": (
+            last_frame_rows["state_part"] == "speaker"
+        ).sum(),
     }
 
 

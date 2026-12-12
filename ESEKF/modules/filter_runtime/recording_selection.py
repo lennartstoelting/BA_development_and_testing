@@ -1,6 +1,7 @@
 """
-Finding the recording folders (one folder per recording) and asking the user which one to use.
-Shared by the scripts (run_filter.py, run_face_detection.py, draw_poses_on_video.py), which pass in the paths from esekf_config.py.
+Finding the recording folders (one folder per recording) and the version folders in out/
+and asking the user which one to use.
+Shared by scripts/single_runs/ and scripts/batch_runs_in_parallel/, which pass in the paths from esekf_config.py.
 """
 
 import sys
@@ -111,3 +112,70 @@ def section_file_name(file_name, section_length_seconds):
         return file_name
     stem, extension = file_name.rsplit(".", 1)
     return f"{stem}_{section_length_seconds}s.{extension}"
+
+
+# ---------------------------------------------------------------------------
+# versions (out/<version>/, written by the batch scripts)
+# ---------------------------------------------------------------------------
+
+
+def find_version_dirs(output_dir, not_a_version_dir_names):
+    """every folder in output_dir is a version, except the ones in not_a_version_dir_names"""
+    return sorted(
+        directory
+        for directory in output_dir.iterdir()
+        if directory.is_dir() and directory.name not in not_a_version_dir_names
+    )
+
+
+def prompt_new_or_existing_version(output_dir, not_a_version_dir_names):
+    """type a new version name or the name of an existing one, the folder is created later"""
+    existing_versions = [
+        directory.name
+        for directory in find_version_dirs(output_dir, not_a_version_dir_names)
+    ]
+    print("\nExisting versions:\n")
+    for version_name in existing_versions:
+        print(f"  {version_name}")
+    if not existing_versions:
+        print("  (none yet)")
+    print("\n q     - abort script")
+    version_name = input(
+        "\nType a new version name (e.g. v1 increased variance for Q) or an existing one: "
+    ).strip()
+
+    if version_name == "q":
+        sys.exit("\naborted script execution\n")
+    if version_name == "" or version_name in not_a_version_dir_names:
+        sys.exit(f'\n"{version_name}" can not be used as a version name\n')
+
+    if version_name in existing_versions:
+        print(f'\n > existing version "{version_name}", files with the same length are overwritten')
+    else:
+        print(f'\n > new version "{version_name}"')
+    print(CONSOLE_DIVIDER)
+    return output_dir / version_name
+
+
+def prompt_existing_version(output_dir, not_a_version_dir_names):
+    """only existing versions, a new one is created by scripts/batch_runs_in_parallel/run_filter_all_recordings.py"""
+    version_dirs = find_version_dirs(output_dir, not_a_version_dir_names)
+    if not version_dirs:
+        sys.exit("\nno versions yet, run scripts/batch_runs_in_parallel/run_filter_all_recordings.py first\n")
+
+    print("\nThe following versions are available:\n")
+    for index, directory in enumerate(version_dirs):
+        print(f" {index}     - {directory.name}")
+    print(" q     - abort script")
+    answer = input("\nPlease select the version by typing its index: ")
+
+    if answer == "q":
+        sys.exit("\naborted script execution\n")
+    try:
+        selected_dir = version_dirs[int(answer)]
+    except (ValueError, IndexError):
+        sys.exit(f'\n"{answer}" is not a version index\n')
+
+    print(f'\n > "{selected_dir.name}"')
+    print(CONSOLE_DIVIDER)
+    return selected_dir

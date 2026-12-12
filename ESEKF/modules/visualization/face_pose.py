@@ -2,7 +2,7 @@
 Camera calibration and face pose conversions between solvePnP (rotation and translation
 vector) and position + quaternion. The camera frame is the OpenCV frame
 (x right, y down, z forward), like the Neon scene camera, the face frame stays
-x right, y forward, z up. Shared by run_face_detection.py and draw_poses_on_video.py.
+x right, y forward, z up. Shared by run_face_detection.py and draw_face_detection_on_video.py.
 """
 
 import cv2

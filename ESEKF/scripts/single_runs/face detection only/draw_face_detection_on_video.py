@@ -24,6 +24,7 @@ from modules.definitions.constants import (
     FACING_CAMERA,
 )
 from modules.visualization.face_pose import load_neon_calibration, pose_in_opencv_frame
+from modules.visualization.draw_pose_on_video import draw_solvePnP_axes
 from modules.filter_runtime.recording_selection import (
     find_recording_dirs,
     prompt_file_selection,
@@ -131,34 +132,6 @@ def group_poses_by_frame(face_detections):
 # ---------------------------------------------------------------------------
 # draw calculated poses on output video
 # ---------------------------------------------------------------------------
-
-
-def draw_solvePnP_axes(
-    image, rotation_vector, translation_vector, camera_matrix, distortion_coefficients
-):
-    axis_length = 0.05  # metres
-    axis_points_model = np.array(
-        [
-            [0, 0, 0],
-            [axis_length, 0, 0],
-            [0, axis_length, 0],
-            [0, 0, axis_length],
-        ],
-        dtype=float,
-    )
-    # projectPoints does R·X + t, the distortion and the projection with K
-    axis_points_image, _ = cv2.projectPoints(
-        axis_points_model,
-        rotation_vector,
-        translation_vector,
-        camera_matrix,
-        distortion_coefficients,
-    )
-    axis_points_image = axis_points_image.reshape(-1, 2).astype(int).tolist()
-    origin = tuple(axis_points_image[0])
-    cv2.line(image, origin, tuple(axis_points_image[1]), (0, 0, 255), 3)
-    cv2.line(image, origin, tuple(axis_points_image[2]), (0, 255, 0), 3)
-    cv2.line(image, origin, tuple(axis_points_image[3]), (255, 0, 0), 3)
 
 
 def draw_confidence_box(image, face_box, confidence, color=(0, 255, 0), thickness=3):
