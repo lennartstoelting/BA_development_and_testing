@@ -188,7 +188,6 @@ def speaker_id_counts(esekf):
     return {
         "ids all": esekf._next_speaker_id,
         "ids confirmed": confirmed_rows["speaker_id"].nunique(),
-        "ids remaining at end": len(last_frame_rows),
         "ids confirmed remaining at end": (
             last_frame_rows["state_part"] == "speaker"
         ).sum(),
