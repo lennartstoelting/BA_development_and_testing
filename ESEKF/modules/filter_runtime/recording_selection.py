@@ -115,24 +115,24 @@ def section_file_name(file_name, section_length_seconds):
 
 
 # ---------------------------------------------------------------------------
-# versions (out/<version>/, written by the batch scripts)
+# versions (out/version results/<version>/, written by the batch scripts)
 # ---------------------------------------------------------------------------
 
 
-def find_version_dirs(output_dir, not_a_version_dir_names):
-    """every folder in output_dir is a version, except the ones in not_a_version_dir_names"""
+def find_version_dirs(version_results_dir):
+    """every folder in version_results_dir is a version, none yet if the folder does not exist"""
+    if not version_results_dir.is_dir():
+        return []
     return sorted(
-        directory
-        for directory in output_dir.iterdir()
-        if directory.is_dir() and directory.name not in not_a_version_dir_names
+        directory for directory in version_results_dir.iterdir() if directory.is_dir()
     )
 
 
-def prompt_new_or_existing_version(output_dir, not_a_version_dir_names):
+def prompt_new_or_existing_version(version_results_dir):
     """type a new version name or the name of an existing one, the folder is created later"""
     existing_versions = [
         directory.name
-        for directory in find_version_dirs(output_dir, not_a_version_dir_names)
+        for directory in find_version_dirs(version_results_dir)
     ]
     print("\nExisting versions:\n")
     for version_name in existing_versions:
@@ -146,7 +146,7 @@ def prompt_new_or_existing_version(output_dir, not_a_version_dir_names):
 
     if version_name == "q":
         sys.exit("\naborted script execution\n")
-    if version_name == "" or version_name in not_a_version_dir_names:
+    if version_name == "":
         sys.exit(f'\n"{version_name}" can not be used as a version name\n')
 
     if version_name in existing_versions:
@@ -154,12 +154,12 @@ def prompt_new_or_existing_version(output_dir, not_a_version_dir_names):
     else:
         print(f'\n > new version "{version_name}"')
     print(CONSOLE_DIVIDER)
-    return output_dir / version_name
+    return version_results_dir / version_name
 
 
-def prompt_existing_version(output_dir, not_a_version_dir_names):
+def prompt_existing_version(version_results_dir):
     """only existing versions, a new one is created by scripts/batch_runs_in_parallel/run_filter_all_recordings.py"""
-    version_dirs = find_version_dirs(output_dir, not_a_version_dir_names)
+    version_dirs = find_version_dirs(version_results_dir)
     if not version_dirs:
         sys.exit("\nno versions yet, run scripts/batch_runs_in_parallel/run_filter_all_recordings.py first\n")
 
