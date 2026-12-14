@@ -3,7 +3,7 @@
 the IMU (head) and every speaker (labeled with its id) as a point plus its three body axes, with a trail,
 a time slider and play/pause. A short summary per speaker is printed to the terminal.
 
-CSV format (long format, see FilterClass._log_full_state): one block of rows per video frame,
+CSV format (long format, see Filter._log_full_state_30Hz): one block of rows per video frame,
 all rows of a block share timestamp_ns / elapsed_time
     state_part = "imu":                  p, v, q, a_b, omega_b
     state_part = "speaker (tentative)":  p_s, v_s, q_s in the first 10 state columns, rest nan

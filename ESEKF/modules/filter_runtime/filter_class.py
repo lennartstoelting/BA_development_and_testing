@@ -194,31 +194,13 @@ class Filter:
             if accel_matches_gravity:
                 self._correction_step(MeasurementType.GRAVITY, accel_in_m_ss)
 
-        neon_orientation_estimate = [
-            data_row["roll [deg]"],
-            data_row["pitch [deg]"],
-            data_row["yaw [deg]"],
-        ]
-
-        # the int timestamp stays outside of np.hstack, the float array would round it
-        self.imu_history.append(
-            [
-                imu_timestamp_ns,
-                self.elapsed_time,
-                *np.hstack(
-                    [
-                        # fmt: off
-                        self.x[:LEN_X_IMU].copy(),  # imu state only, speakers are in the filter history
-                        *[accel_in_m_ss, gyro_in_rad_s],  # raw imu sensor measurements (units converted)
-                        *[accel_norm, GRAVITY_MATCH_ACCEL_THRESHOLD],  # accel gravity match check
-                        *[gyro_norm, GRAVITY_MATCH_GYRO_THRESHOLD],  # gyro gravity match check
-                        np.linalg.slogdet(self.P[:LEN_DELTA_X_IMU, :LEN_DELTA_X_IMU])[1],  # log det of the imu block of P
-                        neon_orientation_estimate,
-                        # neon glasses orientation estimate
-                        # fmt: on
-                    ]
-                ),
-            ]
+        self._log_imu_state_110Hz(
+            imu_timestamp_ns,
+            data_row,
+            accel_in_m_ss,
+            gyro_in_rad_s,
+            accel_norm,
+            gyro_norm,
         )
 
         self.previous_time = self.current_time
@@ -285,9 +267,9 @@ class Filter:
             if not_confirmed_in_time or unseen_too_long or too_far_away:
                 self.remove_speaker(speaker_index)
 
-        self._log_full_state(frame_timestamp_ns)
+        self._log_full_state_30Hz(frame_timestamp_ns)
 
-    def _log_full_state(self, frame_timestamp_ns):
+    def _log_full_state_30Hz(self, frame_timestamp_ns):
         """
         imu and all speakers after one video frame, one row each:
         [timestamp_ns, elapsed_time, state_part, speaker_id, *state], the speaker state
@@ -309,6 +291,43 @@ class Filter:
                     *[np.nan] * (LEN_X_IMU - LEN_X_S),
                 ]
             )
+
+    def _log_imu_state_110Hz(
+        self,
+        imu_timestamp_ns,
+        data_row,
+        accel_in_m_ss,
+        gyro_in_rad_s,
+        accel_norm,
+        gyro_norm,
+    ):
+        """
+        imu state after one imu sample, one row:
+        [timestamp_ns, elapsed_time, *x_imu, *accel, *gyro, accel_norm, accel threshold,
+        gyro_norm, gyro threshold, log det of the imu block of P, neon roll, pitch, yaw],
+        speakers are only in the filter history (_log_full_state_30Hz)
+        the int timestamp stays outside of np.hstack, the float array would round it
+        """
+        imu_P_log_det = np.linalg.slogdet(self.P[:LEN_DELTA_X_IMU, :LEN_DELTA_X_IMU])[1]
+        neon_orientation_estimate = [
+            data_row["roll [deg]"],
+            data_row["pitch [deg]"],
+            data_row["yaw [deg]"],
+        ]
+        values = np.hstack(
+            [
+                self.x[:LEN_X_IMU],
+                accel_in_m_ss,
+                gyro_in_rad_s,
+                accel_norm,
+                GRAVITY_MATCH_ACCEL_THRESHOLD,
+                gyro_norm,
+                GRAVITY_MATCH_GYRO_THRESHOLD,
+                imu_P_log_det,
+                neon_orientation_estimate,
+            ]
+        )
+        self.imu_history.append([imu_timestamp_ns, self.elapsed_time, *values])
 
     # ---------------------------------------------------------------------------
     # calibration
