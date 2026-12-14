@@ -350,9 +350,9 @@ class Filter:
         self.imu_sample_freq = (
             len(self.accel_calibration_buffer) - 1
         ) / self.elapsed_time
-        print(
-            f"imu sample frequency measured during calibration: {self.imu_sample_freq:.1f} Hz"
-        )
+        # print(
+        #     f"imu sample frequency measured during calibration: {self.imu_sample_freq:.1f} Hz"
+        # )
 
         self.calibration_complete = True
 

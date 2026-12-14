@@ -60,13 +60,17 @@ COLUMNS_TO_KEEP_FROM_RAW_DATA = [
 
 
 def run_filter_on_recording(
-    selected_recording_dir, section_length_seconds, progress_bar_position=0
+    selected_recording_dir,
+    section_length_seconds,
+    progress_bar_position=0,
+    unused_data_summary=False,
 ):
     """
     runs the filter over the first section_length_seconds of one recording (None = whole recording),
     returns the finished filter and the time (time.perf_counter, in s) at which each video frame
     after the calibration was finished, run_filter_all_recordings.py computes the fps from them,
-    progress_bar_position: line of the progress bar, so parallel runs do not draw over each other
+    progress_bar_position: line of the progress bar, so parallel runs do not draw over each other,
+    unused_data_summary: prints the imu samples and video frames the filter did not use (single runs)
     """
     all_imu_data = pd.read_csv(selected_recording_dir / IMU_FILE_NAME, engine="python")
     imu_data_section = cut_to_section(all_imu_data, section_length_seconds)
@@ -148,9 +152,10 @@ def run_filter_on_recording(
         detector.close()
         print(CONSOLE_DIVIDER)
 
-    print_unused_data_summary(
-        imu_timestamps, imu_sample_index, frame_timestamps, video_frame_index
-    )
+    if unused_data_summary:
+        print_unused_data_summary(
+            imu_timestamps, imu_sample_index, frame_timestamps, video_frame_index
+        )
     return esekf, frame_finished_times
 
 

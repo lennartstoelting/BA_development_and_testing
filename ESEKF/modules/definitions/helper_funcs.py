@@ -49,6 +49,15 @@ def quat_from_axis_angle(Phi, small_angle):
         return np.array([np.cos(0.5 * norm), *(Phi * (1 / norm) * np.sin(0.5 * norm))])
 
 
+def axis_angle_from_quat(q):
+    """
+    inverse of quat_from_axis_angle (log map), definition see Solà 2017
+    """
+    qw, qv = q[0], q[1:]
+    norm = np.linalg.norm(qv)
+    return 2 * np.arctan2(norm, qw) * qv / norm
+
+
 def skew_symmetric_matrix(omega):
     """
     definition see Solà 2017

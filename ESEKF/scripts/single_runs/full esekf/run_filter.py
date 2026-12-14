@@ -33,7 +33,9 @@ def main():
     selected_recording_dir = prompt_recording_selection(recording_dirs)
     section_length_seconds = prompt_section_length()
 
-    esekf, _ = run_filter_on_recording(selected_recording_dir, section_length_seconds)
+    esekf, _ = run_filter_on_recording(
+        selected_recording_dir, section_length_seconds, unused_data_summary=True
+    )
 
     print(
         f"There were a total of {esekf._next_speaker_id} faces detected (counting tentative)\nafter the assignment matched each detection"

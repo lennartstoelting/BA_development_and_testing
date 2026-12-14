@@ -24,6 +24,7 @@ from esekf_config import (
     SCENE_VIDEO_FILE_NAME,
     SCENE_VIDEO_TIMESTAMPS_FILE_NAME,
 )
+from modules.definitions.constants import check_neon_calibration
 from modules.filter_runtime.detect_faces_from_frame import FaceDetector
 from modules.filter_runtime.recording_selection import (
     find_recording_dirs,
@@ -80,7 +81,8 @@ def main():
     face_pose_times = []  # per face: landmarks + solvePnP + p/q
 
     try:
-        with FaceDetector(selected_recording_dir / CALIBRATION_FILE_NAME) as detector:
+        check_neon_calibration(selected_recording_dir / CALIBRATION_FILE_NAME)
+        with FaceDetector() as detector:
             progress_bar = tqdm(total=frames_to_process, unit=" frame")
             # one row per detected face, written to the CSV at the end
             face_rows = []
