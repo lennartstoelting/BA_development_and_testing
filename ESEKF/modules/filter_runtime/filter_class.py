@@ -18,7 +18,7 @@ from modules.definitions.filter_defs import (
     MeasurementType,
     get_def,
 )
-from modules.definitions.helper_funcs import R, normalize_vector
+from modules.definitions.helper_funcs import normalize_vector
 from modules.filter_runtime.face_assignment import assign_faces_to_speakers
 from modules.filter_runtime.func_and_matrix_assembly import (
     append_speaker_block,
@@ -33,6 +33,7 @@ from modules.filter_runtime.func_and_matrix_assembly import (
     predict_measurement,
     predict_nominal_state,
     remove_speaker_block,
+    kalman_gain_that_ignores_yaw_correction,
     residual,
     speaker_block,
 )
@@ -56,10 +57,6 @@ class SpeakerEntry:
 
 
 class Filter:
-    # ---------------------------------------------------------------------------
-    # instance initialization
-    # ---------------------------------------------------------------------------
-
     def __init__(self, filter_funcs):
 
         # state
@@ -311,29 +308,6 @@ class Filter:
                 ]
             )
 
-    def _accel_magnitude_matches_gravity(self, accel_in_m_ss, gyro_in_rad_s):
-        """does the accelerometer seem to measure nothing but gravity (no linear acceleration)?
-        moving with constant velocity is fine, only then the gravity update is valid
-        - the accel norm has to be close to g (blind to small horizontal accelerations, ||g + a_h|| ~ g + a_h^2 / 2g)
-        - the gyro norm has to be small, as a proxy: head rotations mostly come with linear acceleration
-        """
-        accel_absolute = np.absolute(np.linalg.norm(accel_in_m_ss) - GRAVITY_CONSTANT)
-        accel_norm_matches_gravity = accel_absolute < GRAVITY_MATCH_ACCEL_THRESHOLD
-
-        gyro_absolute = np.linalg.norm(gyro_in_rad_s)
-        gyro_rate_small = gyro_absolute < GRAVITY_MATCH_GYRO_THRESHOLD
-
-        accel_matches_gravity = accel_norm_matches_gravity and gyro_rate_small
-        # if accel_matches_gravity:
-        #     print(f"accel seems to match gravity with these values:")
-        #     print(f"accel (m/s^2): {accel_in_m_ss}; gyro (rad/s): {gyro_in_rad_s}")
-
-        return (
-            accel_matches_gravity,
-            accel_absolute,
-            gyro_absolute,
-        )
-
     # ---------------------------------------------------------------------------
     # calibration
     # ---------------------------------------------------------------------------
@@ -412,6 +386,29 @@ class Filter:
     # correction
     # ---------------------------------------------------------------------------
 
+    def _accel_magnitude_matches_gravity(self, accel_in_m_ss, gyro_in_rad_s):
+        """does the accelerometer seem to measure nothing but gravity (no linear acceleration)?
+        moving with constant velocity is fine, only then the gravity update is valid
+        - the accel norm has to be close to g (blind to small horizontal accelerations, ||g + a_h|| ~ g + a_h^2 / 2g)
+        - the gyro norm has to be small, as a proxy: head rotations mostly come with linear acceleration
+        """
+        accel_absolute = np.absolute(np.linalg.norm(accel_in_m_ss) - GRAVITY_CONSTANT)
+        accel_norm_matches_gravity = accel_absolute < GRAVITY_MATCH_ACCEL_THRESHOLD
+
+        gyro_absolute = np.linalg.norm(gyro_in_rad_s)
+        gyro_rate_small = gyro_absolute < GRAVITY_MATCH_GYRO_THRESHOLD
+
+        accel_matches_gravity = accel_norm_matches_gravity and gyro_rate_small
+        # if accel_matches_gravity:
+        #     print(f"accel seems to match gravity with these values:")
+        #     print(f"accel (m/s^2): {accel_in_m_ss}; gyro (rad/s): {gyro_in_rad_s}")
+
+        return (
+            accel_matches_gravity,
+            accel_absolute,
+            gyro_absolute,
+        )
+
     def _correction_step(self, measurement_type, y, speaker_index=None):
         # print(f"det of P before correction step {np.linalg.det(self.P)}")
 
@@ -423,7 +420,7 @@ class Filter:
 
         K = self.P @ H.T @ np.linalg.inv(H @ self.P @ H.T + W)
         if measurement_type == MeasurementType.GRAVITY:
-            K = self._remove_yaw_from_gain(K)
+            K = kalman_gain_that_ignores_yaw_correction(K, self.x)
         delta_x = K @ residual(measurement_type, y, h)
 
         # # lesbarer print von delta_x
@@ -444,21 +441,4 @@ class Filter:
 
         if measurement_type == MeasurementType.FACE:
             self._mark_speaker_seen(speaker_index)
-
-    def _remove_yaw_from_gain(self, K):
-        """
-        gravity holds no information about the yaw (rotation around the world up axis), but through the
-        cross covariances in P the EKF would still correct it, so the orientation error rows of K are
-        projected onto the plane orthogonal to the world up axis, expressed in the body frame
-        (delta_theta is a local error, q_true = q * delta_q):
-            K_theta <- (I - u u^T) K_theta,   u = R(q)^T e_z
-        the other rows (e.g. gyro bias) stay as they are, the P update uses this K (Joseph form)
-        """
-        up_in_body = R(self.x[self.q_slice]).T @ np.array([0.0, 0.0, 1.0])
-        projection = np.eye(3) - np.outer(up_in_body, up_in_body)
-        K = K.copy()
-        delta_theta_slice = get_def("imu orientation error")["slice"]
-        K[delta_theta_slice] = projection @ K[delta_theta_slice]
-        return K
-
         # print(f"det of P after correction step {np.linalg.det(self.P)}\n")

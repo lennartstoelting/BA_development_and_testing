@@ -29,6 +29,7 @@ from modules.definitions.filter_defs import (
     get_def,
 )
 from modules.definitions.helper_funcs import (
+    R,
     hash_files,
     left_quat_matrix,
     normalize_vector,
@@ -278,6 +279,24 @@ def residual(measurement_type: MeasurementType, y, h):
         return np.concatenate([r_p, 2 * q_err[1:]])
 
     return y - h
+
+
+def kalman_gain_that_ignores_yaw_correction(K, x):
+    """
+    gravity holds no information about the yaw (rotation around the world up axis), but through the
+    cross covariances in P the EKF would still correct it, so the orientation error rows of K are
+    projected onto the plane orthogonal to the world up axis, expressed in the body frame
+    (delta_theta is a local error, q_true = q * delta_q):
+        K_theta <- (I - u u^T) K_theta,   u = R(q)^T e_z
+    the other rows (e.g. gyro bias) stay as they are, the P update uses this K (Joseph form)
+    """
+    q_slice = get_def("imu orientation")["slice"]
+    up_in_body = R(x[q_slice]).T @ np.array([0.0, 0.0, 1.0])
+    projection = np.eye(3) - np.outer(up_in_body, up_in_body)
+    K = K.copy()
+    delta_theta_slice = get_def("imu orientation error")["slice"]
+    K[delta_theta_slice] = projection @ K[delta_theta_slice]
+    return K
 
 
 # measurement noise covariance per measurement type
