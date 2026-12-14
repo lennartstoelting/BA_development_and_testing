@@ -63,14 +63,15 @@ def run_filter_on_recording(
     selected_recording_dir,
     section_length_seconds,
     progress_bar_position=0,
-    unused_data_summary=False,
+    print_status=False,
 ):
     """
     runs the filter over the first section_length_seconds of one recording (None = whole recording),
     returns the finished filter and the time (time.perf_counter, in s) at which each video frame
     after the calibration was finished, run_filter_all_recordings.py computes the fps from them,
     progress_bar_position: line of the progress bar, so parallel runs do not draw over each other,
-    unused_data_summary: prints the imu samples and video frames the filter did not use (single runs)
+    print_status: status prints and the summary of the imu samples and video frames the filter
+    did not use (single runs), off for batch runs, where they would break the progress bars
     """
     all_imu_data = pd.read_csv(selected_recording_dir / IMU_FILE_NAME, engine="python")
     imu_data_section = cut_to_section(all_imu_data, section_length_seconds)
@@ -105,7 +106,8 @@ def run_filter_on_recording(
     # only frames after the calibration, the others are only skipped
     frame_finished_times = []
     # loaded once: InspireFace session, camera calibration, 3D face model
-    print("running filter...")
+    if print_status:
+        print("running filter...")
     progress_bar = tqdm(
         total=len(frame_timestamps),
         unit=" frame",
@@ -150,9 +152,9 @@ def run_filter_on_recording(
         progress_bar.close()
         video.release()
         detector.close()
-        print(CONSOLE_DIVIDER)
 
-    if unused_data_summary:
+    if print_status:
+        print(CONSOLE_DIVIDER)
         print_unused_data_summary(
             imu_timestamps, imu_sample_index, frame_timestamps, video_frame_index
         )
@@ -230,10 +232,11 @@ def print_unused_data_summary(
         )
 
 
-def save_imu_history(history_array, imu_history_file):
+def save_imu_history(history_array, imu_history_file, print_status=False):
 
-    print(CONSOLE_DIVIDER)
-    print(" saving filter results to csv...")
+    if print_status:
+        print(CONSOLE_DIVIDER)
+        print(" saving filter results to csv...")
 
     if not history_array:
         print("Combined history of inputs and states is empty, can't be plotted")
@@ -287,11 +290,12 @@ def save_imu_history(history_array, imu_history_file):
     df.to_csv(imu_history_file, index=False)
 
 
-def save_filter_history(history_rows, filter_history_file):
+def save_filter_history(history_rows, filter_history_file, print_status=False):
     """one block per processed video frame: one imu row, then one row per speaker"""
 
-    print(CONSOLE_DIVIDER)
-    print(" saving filter history (imu and speakers per video frame) to csv...")
+    if print_status:
+        print(CONSOLE_DIVIDER)
+        print(" saving filter history (imu and speakers per video frame) to csv...")
 
     if not history_rows:
         print("filter history is empty (no video frame processed), nothing saved")

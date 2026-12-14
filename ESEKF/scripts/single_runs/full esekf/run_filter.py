@@ -34,7 +34,7 @@ def main():
     section_length_seconds = prompt_section_length()
 
     esekf, _ = run_filter_on_recording(
-        selected_recording_dir, section_length_seconds, unused_data_summary=True
+        selected_recording_dir, section_length_seconds, print_status=True
     )
 
     print(
@@ -50,14 +50,14 @@ def main():
         / selected_recording_dir.name
         / section_file_name(IMU_HISTORY_FILE_NAME, section_length_seconds)
     )
-    save_imu_history(esekf.imu_history, imu_history_file)
+    save_imu_history(esekf.imu_history, imu_history_file, print_status=True)
 
     filter_history_file = (
         INTERMEDIATE_TESTS_DIR
         / selected_recording_dir.name
         / section_file_name(FILTER_HISTORY_FILE_NAME, section_length_seconds)
     )
-    save_filter_history(esekf.filter_history, filter_history_file)
+    save_filter_history(esekf.filter_history, filter_history_file, print_status=True)
 
 
 if __name__ == "__main__":
