@@ -21,7 +21,7 @@ from modules.definitions.filter_defs import (
 from modules.definitions.helper_funcs import normalize_vector
 from modules.filter_runtime.face_assignment import assign_faces_to_speakers
 from modules.filter_runtime.func_and_matrix_assembly import (
-    append_speaker_block,
+    append_speaker_state_and_covariance,
     build_F,
     build_H,
     build_JQJ_T,
@@ -32,9 +32,9 @@ from modules.filter_runtime.func_and_matrix_assembly import (
     number_of_speakers,
     predict_measurement,
     predict_nominal_state,
-    remove_speaker_block,
+    remove_speaker_state_and_covariance,
     kalman_gain_that_ignores_yaw_correction,
-    residual,
+    innovation,
     speaker_block,
 )
 
@@ -121,7 +121,7 @@ class Filter:
             speaker_pose_global[self.q_s_slice]
         )
 
-        self.x, self.P = append_speaker_block(self.x, x_s_init, self.P)
+        self.x, self.P = append_speaker_state_and_covariance(self.x, x_s_init, self.P)
 
         self._speakers.append(
             SpeakerEntry(
@@ -138,7 +138,9 @@ class Filter:
         removes a speaker from x, P and the registry at the same time,
         speakers behind it move one index forward (speaker_id stays the same)
         """
-        self.x, self.P = remove_speaker_block(self.x, self.P, speaker_index)
+        self.x, self.P = remove_speaker_state_and_covariance(
+            self.x, self.P, speaker_index
+        )
         del self._speakers[speaker_index]
 
     def _mark_speaker_seen(self, speaker_index):
@@ -421,7 +423,7 @@ class Filter:
         K = self.P @ H.T @ np.linalg.inv(H @ self.P @ H.T + W)
         if measurement_type == MeasurementType.GRAVITY:
             K = kalman_gain_that_ignores_yaw_correction(K, self.x)
-        delta_x = K @ residual(measurement_type, y, h)
+        delta_x = K @ innovation(measurement_type, y, h)
 
         # # lesbarer print von delta_x
         # print("delta x = K * (h(x) - g^h):")

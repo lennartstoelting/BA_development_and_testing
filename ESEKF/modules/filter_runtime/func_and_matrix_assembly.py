@@ -134,7 +134,7 @@ def build_P0(number_of_speakers: int = 0):
     return _diag_block_matrix(P0_IMU, P0_SPEAKER, number_of_speakers)
 
 
-def append_speaker_block(x, x_s_init, P, P_s_init=P0_SPEAKER):
+def append_speaker_state_and_covariance(x, x_s_init, P, P_s_init=P0_SPEAKER):
     """
     appends a new speaker to the state, without cross covariances (simplification),
     P_s_init (9x9) defaults to the initial variances from constants.py
@@ -142,9 +142,9 @@ def append_speaker_block(x, x_s_init, P, P_s_init=P0_SPEAKER):
     return np.concatenate([x, x_s_init]), block_diag(P, P_s_init)
 
 
-def remove_speaker_block(x, P, speaker_index):
+def remove_speaker_state_and_covariance(x, P, speaker_index):
     """
-    removes one speaker from the state, the opposite of append_speaker_block,
+    removes one speaker from the state, the opposite of append_speaker_state_and_covariance,
     speakers behind it move one block forward (their index decreases by one)
     """
     nominal_start = LEN_X_IMU + speaker_index * LEN_X_S
@@ -262,13 +262,29 @@ def build_H(funcs, measurement_type: MeasurementType, x, speaker_index=None):
     return H
 
 
-def residual(measurement_type: MeasurementType, y, h):
+# measurement noise covariance per measurement type
+W = {
+    measurement_type.value: np.diag(
+        list(
+            chain.from_iterable(get_def(var, "var")["noise variance"] for var in vars_)
+        )
+    )
+    for measurement_type, vars_ in MEASUREMENT_NOISE_COMPONENTS.items()
+}
+
+
+def build_W(measurement_type: MeasurementType):
+    return W[MeasurementType(measurement_type)]
+
+
+# ---------------------------------------------------------------------------
+# innovation
+# ---------------------------------------------------------------------------
+
+
+def innovation(measurement_type: MeasurementType, y, h):
     """innovation y - h, for angles and quaternions not a plain subtraction"""
     measurement_type = MeasurementType(measurement_type)
-
-    if measurement_type == MeasurementType.FAKE_YAW:
-        # wrap to [-pi, pi)
-        return (np.atleast_1d(y - h) + np.pi) % (2 * np.pi) - np.pi
 
     if measurement_type == MeasurementType.FACE:
         r_p = y[:3] - h[:3]
@@ -277,6 +293,10 @@ def residual(measurement_type: MeasurementType, y, h):
         if q_err[0] < 0:  # q and -q are the same rotation, take the short way
             q_err = -q_err
         return np.concatenate([r_p, 2 * q_err[1:]])
+
+    if measurement_type == MeasurementType.FAKE_YAW:
+        # wrap to [-pi, pi)
+        return (np.atleast_1d(y - h) + np.pi) % (2 * np.pi) - np.pi
 
     return y - h
 
@@ -299,19 +319,9 @@ def kalman_gain_that_ignores_yaw_correction(K, x):
     return K
 
 
-# measurement noise covariance per measurement type
-W = {
-    measurement_type.value: np.diag(
-        list(
-            chain.from_iterable(get_def(var, "var")["noise variance"] for var in vars_)
-        )
-    )
-    for measurement_type, vars_ in MEASUREMENT_NOISE_COMPONENTS.items()
-}
-
-
-def build_W(measurement_type: MeasurementType):
-    return W[MeasurementType(measurement_type)]
+# ---------------------------------------------------------------------------
+# injection
+# ---------------------------------------------------------------------------
 
 
 def inject_error(funcs, x, delta_x):

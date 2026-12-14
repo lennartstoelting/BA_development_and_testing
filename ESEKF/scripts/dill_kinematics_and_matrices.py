@@ -170,7 +170,7 @@ def derive_measurement_expressions():
     q_h_face = q_h_s.subs(IMU_CAM_SUBS)
 
     # prediction h stays the full quaternion (7 values),
-    # the residual (see func_and_matrix_assembly.residual) and therefore H are 3 + 3 dimensional
+    # the innovation (see func_and_matrix_assembly.innovation) and therefore H are 3 + 3 dimensional
     len_delta_x_imu = get_def("imu error state")["len"]
     H_face = sym.Matrix.vstack(
         measurement_jacobian(p_h_face, x_imu_s, x_imu_s_true, delta_x_imu_s),
