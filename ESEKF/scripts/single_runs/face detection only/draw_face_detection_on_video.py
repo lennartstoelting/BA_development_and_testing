@@ -13,7 +13,6 @@ import pandas as pd
 from tqdm import tqdm
 
 from esekf_config import (
-    CALIBRATION_FILE_NAME,
     FACE_DETECTIONS_FILE_NAME,
     INTERMEDIATE_TESTS_DIR,
     RECORDINGS_DIR,
@@ -22,8 +21,10 @@ from esekf_config import (
 from modules.definitions.constants import (
     FACE_DETECTION_CONFIDENCE_THRESHOLD,
     FACING_CAMERA,
+    NEON_CAMERA_MATRIX,
+    NEON_DISTORTION_COEFFICIENTS,
 )
-from modules.visualization.face_pose import load_neon_calibration, pose_in_opencv_frame
+from modules.definitions.helper_funcs import axis_angle_from_quat
 from modules.visualization.draw_pose_on_video import draw_solvePnP_axes
 from modules.filter_runtime.recording_selection import (
     find_recording_dirs,
@@ -37,16 +38,17 @@ FACE_DETECTIONS_FILE_PATTERN = FACE_DETECTIONS_FILE_NAME.replace(".csv", "*.csv"
 
 def main():
     # only recordings in out/intermediate tests/ that already have face detections, then one of their CSVs
-    output_recording_dirs = find_recording_dirs(INTERMEDIATE_TESTS_DIR, FACE_DETECTIONS_FILE_PATTERN)
+    output_recording_dirs = find_recording_dirs(
+        INTERMEDIATE_TESTS_DIR, FACE_DETECTIONS_FILE_PATTERN
+    )
     selected_output_dir = prompt_recording_selection(output_recording_dirs)
-    face_detection_files = sorted(selected_output_dir.glob(FACE_DETECTIONS_FILE_PATTERN))
+    face_detection_files = sorted(
+        selected_output_dir.glob(FACE_DETECTIONS_FILE_PATTERN)
+    )
     input_csv_path = prompt_file_selection(face_detection_files)
 
     recording_dir = RECORDINGS_DIR / selected_output_dir.name
     video_path = recording_dir / SCENE_VIDEO_FILE_NAME
-    camera_matrix, distortion_coefficients = load_neon_calibration(
-        recording_dir / CALIBRATION_FILE_NAME
-    )
     output_video_path = input_csv_path.with_suffix(".mp4")
 
     face_detections = pd.read_csv(input_csv_path)
@@ -87,17 +89,17 @@ def main():
                 nose_tip_position,
                 orientation_quaternion,
             ) in poses_per_frame.get(frame_index, []):
-                # back to rotation and translation vector (inverse of pose_in_camera_frame)
-                rotation_vector, translation_vector = pose_in_opencv_frame(
-                    nose_tip_position, orientation_quaternion
-                )
+                # back to the solvePnP form: Rodrigues vector and (3, 1) column
+                axis_angle = axis_angle_from_quat(orientation_quaternion)
+                rotation_vector = axis_angle.reshape(3, 1)
+                translation_vector = nose_tip_position.reshape(3, 1)
 
                 draw_solvePnP_axes(
                     image,
                     rotation_vector,
                     translation_vector,
-                    camera_matrix,
-                    distortion_coefficients,
+                    NEON_CAMERA_MATRIX,
+                    NEON_DISTORTION_COEFFICIENTS,
                 )
                 draw_confidence_box(image, face_box, confidence)
                 draw_solvePnP_info(
@@ -156,11 +158,15 @@ def draw_confidence_box(image, face_box, confidence, color=(0, 255, 0), thicknes
         return
     region = image[top:bottom, left:right]
     box_layer = region.copy()
-    cv2.rectangle(box_layer, (x1 - left, y1 - top), (x2 - left, y2 - top), color, thickness)
+    cv2.rectangle(
+        box_layer, (x1 - left, y1 - top), (x2 - left, y2 - top), color, thickness
+    )
     cv2.addWeighted(box_layer, opacity, region, 1 - opacity, 0, dst=region)
 
 
-def draw_solvePnP_info(image, face_box, confidence, rotation_vector, translation_vector):
+def draw_solvePnP_info(
+    image, face_box, confidence, rotation_vector, translation_vector
+):
     x1, y1, x2, y2 = face_box
 
     # pose in the camera frame (OpenCV: x right, y down, z forward)
@@ -199,7 +205,14 @@ def draw_boxed_text(image, text, position, padding=4):
         -1,
     )
     cv2.putText(
-        image, text, position, cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2, cv2.LINE_AA
+        image,
+        text,
+        position,
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.6,
+        (255, 255, 255),
+        2,
+        cv2.LINE_AA,
     )
 
 

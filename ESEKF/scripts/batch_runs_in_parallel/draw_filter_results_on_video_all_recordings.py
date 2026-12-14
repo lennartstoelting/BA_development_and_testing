@@ -2,8 +2,8 @@
 Draws the filter output of one version (written by run_filter_all_recordings.py) onto the scene videos
 of all its recordings at once (one process per recording):
 
-out/<version>/<recording name>/filter_history_30hz_<length>s.csv
-    -> out/<version>/<recording name>/evaluation/filter_poses_<length>s.mp4
+out/version results/<version>/<recording name>/filter_history_30hz_<length>s.csv
+    -> out/version results/<version>/<recording name>/evaluation/filter_poses_<length>s.mp4
 
 The original videos and the CSVs are only read.
 """
@@ -13,9 +13,8 @@ from concurrent.futures import ProcessPoolExecutor
 
 from esekf_config import (
     FILTER_HISTORY_FILE_NAME,
-    NOT_A_VERSION_DIR_NAMES,
-    OUTPUT_DIR,
     RECORDINGS_DIR,
+    VERSION_RESULTS_DIR,
 )
 from modules.filter_runtime.recording_selection import (
     CONSOLE_DIVIDER,
@@ -33,7 +32,7 @@ EVALUATION_DIR_NAME = "evaluation"
 
 
 def main():
-    version_dir = prompt_existing_version(OUTPUT_DIR, NOT_A_VERSION_DIR_NAMES)
+    version_dir = prompt_existing_version(VERSION_RESULTS_DIR)
 
     # every filter history name that exists in at least one recording of this version,
     # one per section length (filter_history_30hz_60s.csv, filter_history_30hz_120s.csv, ...)

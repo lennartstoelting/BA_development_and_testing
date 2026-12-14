@@ -21,20 +21,28 @@ The original video and the CSV are only read.
 import cv2
 import numpy as np
 import pandas as pd
-from scipy.spatial.transform import Rotation
 from tqdm import tqdm
 
 from esekf_config import (
-    CALIBRATION_FILE_NAME,
     FILTER_HISTORY_FILE_NAME,
     SCENE_VIDEO_FILE_NAME,
     SCENE_VIDEO_TIMESTAMPS_FILE_NAME,
 )
-from modules.definitions.constants import IMU_CAM_ROTATION, IMU_CAM_TRANSLATION
-from modules.visualization.face_pose import load_neon_calibration
+from modules.definitions.constants import (
+    IMU_CAM_ROTATION,
+    IMU_CAM_TRANSLATION,
+    NEON_CAMERA_MATRIX,
+    NEON_DISTORTION_COEFFICIENTS,
+)
+from modules.definitions.helper_funcs import R
 
 POSITION_COLUMNS = ["p_{x}", "p_{y}", "p_{z}"]
-QUATERNION_COLUMNS = ["q_{w}", "q_{x}", "q_{y}", "q_{z}"]  # Hamilton, scalar first, body -> world
+QUATERNION_COLUMNS = [
+    "q_{w}",
+    "q_{x}",
+    "q_{y}",
+    "q_{z}",
+]  # Hamilton, scalar first, body -> world
 # BGR, one color per speaker id (id modulo number of colors)
 SPEAKER_COLORS = (
     (0, 165, 255),
@@ -49,8 +57,11 @@ TEXT_COLOR = (255, 255, 255)
 TEXT_FONT = cv2.FONT_HERSHEY_SIMPLEX
 OUTPUT_VIDEO_STEM = "filter_poses"
 AXIS_LENGTH_METERS = 0.05
-MINIMUM_DEPTH_METERS = 0.1  # speakers closer than this (or behind the camera) are not drawn
-HALF_FIELD_OF_VIEW_DEG = (103 / 2, 77 / 2)  # Neon scene camera, horizontal and vertical
+MINIMUM_DEPTH_METERS = (
+    0.1  # speakers closer than this (or behind the camera) are not drawn
+)
+HALF_FIELD_OF_VIEW_DEG = (110 / 2, 80 / 2)  # Neon scene camera, horizontal and vertical
+# HALF_FIELD_OF_VIEW_DEG = (103 / 2, 77 / 2)  # old FOV, but this did cut off faces at the edges
 
 
 # ---------------------------------------------------------------------------
@@ -119,7 +130,9 @@ def is_visible(position, camera_matrix, distortion_coefficients, frame_size):
 
 def draw_label(image, text, position, color, scale=0.8, thickness=2):
     """text with a black outline, readable on bright and dark backgrounds"""
-    cv2.putText(image, text, position, TEXT_FONT, scale, (0, 0, 0), thickness + 3, cv2.LINE_AA)
+    cv2.putText(
+        image, text, position, TEXT_FONT, scale, (0, 0, 0), thickness + 3, cv2.LINE_AA
+    )
     cv2.putText(image, text, position, TEXT_FONT, scale, color, thickness, cv2.LINE_AA)
 
 
@@ -148,9 +161,8 @@ def draw_speaker(image, speaker, camera_matrix, distortion_coefficients):
 
 
 def rotation_matrices(rows):
-    return Rotation.from_quat(
-        rows[QUATERNION_COLUMNS].to_numpy(), scalar_first=True
-    ).as_matrix()
+    """one rotation matrix R(q) per row, (N, 3, 3)"""
+    return np.array([R(q) for q in rows[QUATERNION_COLUMNS].to_numpy()])
 
 
 def speakers_in_camera_frame(filter_history):
@@ -159,21 +171,26 @@ def speakers_in_camera_frame(filter_history):
     DataFrame with timestamp_ns, speaker_id, confirmed and the camera frame pose
     (position (3,) and camera_from_face (3, 3)), formulas see module docstring
     """
-    imu_rows = filter_history[filter_history["state_part"] == "imu"].set_index("timestamp_ns")
-    speaker_rows = filter_history[filter_history["state_part"] != "imu"].reset_index(drop=True)
+    imu_rows = filter_history[filter_history["state_part"] == "imu"].set_index(
+        "timestamp_ns"
+    )
+    speaker_rows = filter_history[filter_history["state_part"] != "imu"].reset_index(
+        drop=True
+    )
     imu_at_speaker = imu_rows.loc[speaker_rows["timestamp_ns"]]
 
     world_from_imu = rotation_matrices(imu_at_speaker)  # R(q)
-    imu_from_camera = Rotation.from_quat(IMU_CAM_ROTATION, scalar_first=True).as_matrix()  # R(Δq)
+    imu_from_camera = R(np.array(IMU_CAM_ROTATION))  # R(Δq)
     world_from_camera = world_from_imu @ imu_from_camera  # R(q) R(Δq)
 
     speaker_minus_imu = (
-        speaker_rows[POSITION_COLUMNS].to_numpy() - imu_at_speaker[POSITION_COLUMNS].to_numpy()
+        speaker_rows[POSITION_COLUMNS].to_numpy()
+        - imu_at_speaker[POSITION_COLUMNS].to_numpy()
     )
     # R(q)^T (p_s - p) - Δp, one matrix per row
-    in_imu_frame = np.einsum("nji,nj->ni", world_from_imu, speaker_minus_imu) - np.asarray(
-        IMU_CAM_TRANSLATION
-    )
+    in_imu_frame = np.einsum(
+        "nji,nj->ni", world_from_imu, speaker_minus_imu
+    ) - np.asarray(IMU_CAM_TRANSLATION)
     positions = in_imu_frame @ imu_from_camera  # R(Δq)^T x, row by row
     # ( R(q) R(Δq) )^T R(q_s), one matrix per row
     camera_from_face = np.einsum(
@@ -204,15 +221,14 @@ def draw_filter_video(
     and ends with the last frame the filter processed,
     progress_bar_position: line of the progress bar, so parallel runs do not draw over each other
     """
-    camera_matrix, distortion_coefficients = load_neon_calibration(
-        recording_dir / CALIBRATION_FILE_NAME
-    )
     frame_timestamps = np.fromfile(
         recording_dir / SCENE_VIDEO_TIMESTAMPS_FILE_NAME, dtype="<i8"
     )
     filter_history = pd.read_csv(filter_history_file)
 
-    elapsed_time_by_frame = filter_history.groupby("timestamp_ns")["elapsed_time"].first()
+    elapsed_time_by_frame = filter_history.groupby("timestamp_ns")[
+        "elapsed_time"
+    ].first()
     unknown_timestamps = np.setdiff1d(elapsed_time_by_frame.index, frame_timestamps)
     if unknown_timestamps.size:
         raise ValueError(
@@ -257,14 +273,25 @@ def draw_filter_video(
 
             if timestamp in elapsed_time_by_frame.index:
                 draw_label(
-                    image, f"IMU  {elapsed_time_by_frame[timestamp]:6.2f} s", (20, 40), TEXT_COLOR
+                    image,
+                    f"IMU  {elapsed_time_by_frame[timestamp]:6.2f} s",
+                    (20, 40),
+                    TEXT_COLOR,
                 )
                 speakers = speakers_by_frame.get(timestamp)
                 for speaker in [] if speakers is None else speakers.itertuples():
                     if is_visible(
-                        speaker.position, camera_matrix, distortion_coefficients, frame_size
+                        speaker.position,
+                        NEON_CAMERA_MATRIX,
+                        NEON_DISTORTION_COEFFICIENTS,
+                        frame_size,
                     ):
-                        draw_speaker(image, speaker, camera_matrix, distortion_coefficients)
+                        draw_speaker(
+                            image,
+                            speaker,
+                            NEON_CAMERA_MATRIX,
+                            NEON_DISTORTION_COEFFICIENTS,
+                        )
             else:
                 draw_label(image, "IMU  (calibration)", (20, 40), TEXT_COLOR)
 
