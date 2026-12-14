@@ -38,6 +38,48 @@ IMU_CAM_ROTATION = [np.cos(-np.deg2rad(102) / 2), np.sin(-np.deg2rad(102) / 2), 
 _c_from_openCV = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], dtype=float)
 FACING_CAMERA = _c_from_openCV.T @ np.diag([-1.0, -1.0, 1.0])
 
+# Neon scene camera intrinsics, factory calibration of our glasses
+# (identical in the calibration.bin of every recording, checked by check_neon_calibration)
+NEON_CAMERA_MATRIX = np.array(
+    [
+        [885.3211752603086, 0.0, 820.2907996995798],
+        [0.0, 885.0208333819692, 582.95784200661],
+        [0.0, 0.0, 1.0],
+    ]
+)
+# k1 k2 p1 p2 k3 k4 k5 k6 (OpenCV rational model)
+NEON_DISTORTION_COEFFICIENTS = np.array(
+    [
+        -0.12851284310099986,
+        0.10888229057009356,
+        -0.00039292702521032103,
+        -0.0006529433573265782,
+        -0.0026668176267132223,
+        0.16256777937412853,
+        0.059961243927170026,
+        0.01882227274821874,
+    ]
+)
+
+
+def check_neon_calibration(calibration_path):
+    """
+    makes sure the calibration.bin of a recording matches the constants above
+    (e.g. not recorded with different glasses)
+    calibration.bin layout (Neon): 1 byte version, 6 bytes serial number,
+    9 float64 scene camera matrix, 8 float64 distortion coefficients,
+    then the eye camera values (not needed here)
+    """
+    raw_bytes = np.fromfile(calibration_path, dtype=np.uint8)
+    camera_matrix = np.frombuffer(raw_bytes[7:79].tobytes(), dtype="<f8").reshape(3, 3)
+    distortion_coefficients = np.frombuffer(raw_bytes[79:143].tobytes(), dtype="<f8")
+    assert np.array_equal(
+        camera_matrix, NEON_CAMERA_MATRIX
+    ), f"camera matrix in {calibration_path} differs from NEON_CAMERA_MATRIX"
+    assert np.array_equal(
+        distortion_coefficients, NEON_DISTORTION_COEFFICIENTS
+    ), f"distortion coefficients in {calibration_path} differ from NEON_DISTORTION_COEFFICIENTS"
+
 # ---------------------------------------------------------------------------
 # face detection and assignment
 # ---------------------------------------------------------------------------

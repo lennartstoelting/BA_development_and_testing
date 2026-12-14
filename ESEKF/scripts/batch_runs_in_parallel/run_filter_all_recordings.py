@@ -2,7 +2,7 @@
 Runs the filter with the current code over all recordings at once (one process per recording)
 and saves everything into one version folder:
 
-out/<version>/
+out/version results/<version>/
     report_<length>s.csv        one row per recording: fps, number of speaker ids, ...
     <recording name>/
         imu_history_110hz_<length>s.csv
@@ -24,9 +24,8 @@ from esekf_config import (
     FILTER_HISTORY_FILE_NAME,
     IMU_FILE_NAME,
     IMU_HISTORY_FILE_NAME,
-    NOT_A_VERSION_DIR_NAMES,
-    OUTPUT_DIR,
     RECORDINGS_DIR,
+    VERSION_RESULTS_DIR,
 )
 from modules.filter_runtime.recording_selection import (
     CONSOLE_DIVIDER,
@@ -52,7 +51,7 @@ def main():
     # prompts
     # -----------------------------------------------------------------------
 
-    version_dir = prompt_new_or_existing_version(OUTPUT_DIR, NOT_A_VERSION_DIR_NAMES)
+    version_dir = prompt_new_or_existing_version(VERSION_RESULTS_DIR)
     section_length_seconds = prompt_section_length(DEFAULT_SECTION_LENGTH_SECONDS)
     description = input("What changed in this version? (a few words): ").strip()
     print(CONSOLE_DIVIDER)

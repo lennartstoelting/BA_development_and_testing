@@ -13,8 +13,12 @@ import inspireface as isf
 import numpy as np
 
 from esekf_config import FACE_MODEL_FILE, INSPIREFACE_MODEL_DIR
-from modules.definitions.constants import FACE_DETECTION_CONFIDENCE_THRESHOLD
-from modules.visualization.face_pose import load_neon_calibration, pose_in_camera_frame
+from modules.definitions.constants import (
+    FACE_DETECTION_CONFIDENCE_THRESHOLD,
+    NEON_CAMERA_MATRIX,
+    NEON_DISTORTION_COEFFICIENTS,
+)
+from modules.definitions.helper_funcs import quat_from_axis_angle
 
 # [InspireFace index (2D image), MediaPipe index (3D model)]
 LANDMARK_INDICES = np.array(
@@ -46,10 +50,7 @@ class Face:
 
 
 class FaceDetector:
-    def __init__(self, calibration_path):
-        self.camera_matrix, self.distortion_coefficients = load_neon_calibration(
-            calibration_path
-        )
+    def __init__(self):
         # for solvePnP, same 3D coords for all faces
         face_model_points = load_landmark_vertices()
         self.mediapipe_3D_object_points = np.array(
@@ -90,12 +91,14 @@ class FaceDetector:
             face_pose_start = time.perf_counter()
             dense_points = self.session.get_face_dense_landmark(face)
 
-            inspire_face_2D_image_points = np.array(dense_points[LANDMARK_INDICES[:, 0]])
+            inspire_face_2D_image_points = np.array(
+                dense_points[LANDMARK_INDICES[:, 0]]
+            )
             success, rotation_vector, translation_vector = cv2.solvePnP(
                 self.mediapipe_3D_object_points,
                 inspire_face_2D_image_points,
-                self.camera_matrix,
-                self.distortion_coefficients,
+                NEON_CAMERA_MATRIX,
+                NEON_DISTORTION_COEFFICIENTS,
                 flags=cv2.SOLVEPNP_SQPNP,
             )
             if not success:
@@ -104,8 +107,11 @@ class FaceDetector:
                 continue
 
             # pose in the camera frame (OpenCV)
-            nose_tip_position, orientation_quaternion = pose_in_camera_frame(
-                rotation_vector, translation_vector
+            # solvePnP returns (3, 1) columns -> (3,)
+            nose_tip_position = translation_vector.reshape(3)
+            # rotation_vector is a Rodrigues vector (axis-angle notation)
+            orientation_quaternion = quat_from_axis_angle(
+                rotation_vector.reshape(3), small_angle=False
             )
             self.last_face_pose_times.append(time.perf_counter() - face_pose_start)
 

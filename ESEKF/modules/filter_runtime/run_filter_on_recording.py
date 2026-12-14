@@ -23,6 +23,7 @@ from esekf_config import (
     SCENE_VIDEO_FILE_NAME,
     SCENE_VIDEO_TIMESTAMPS_FILE_NAME,
 )
+from modules.definitions.constants import check_neon_calibration
 from modules.definitions.filter_defs import get_def
 from modules.filter_runtime.detect_faces_from_frame import FaceDetector
 from modules.filter_runtime.filter_class import Filter
@@ -91,7 +92,8 @@ def run_filter_on_recording(
     # filter loop
     # -----------------------------------------------------------------------
 
-    detector = FaceDetector(selected_recording_dir / CALIBRATION_FILE_NAME)
+    check_neon_calibration(selected_recording_dir / CALIBRATION_FILE_NAME)
+    detector = FaceDetector()
     # two pointers: next imu sample and next video frame, whichever was recorded first is processed next,
     # at the same timestamp the imu sample goes first, the loop stops when either stream runs out
     imu_sample_index = 0
