@@ -129,33 +129,40 @@ def find_version_dirs(version_results_dir):
 
 
 def prompt_new_or_existing_version(version_results_dir):
-    """type a new version name or the name of an existing one, the folder is created later"""
-    existing_versions = [
-        directory.name for directory in find_version_dirs(version_results_dir)
-    ]
-    print("\nExisting versions:\n")
-    for version_name in existing_versions:
-        print(f"  {version_name}")
-    if not existing_versions:
+    """
+    an index selects an existing version, any other text is the name of a new version,
+    the folder is created later
+    """
+    version_dirs = find_version_dirs(version_results_dir)
+    print("\nThe following versions are available:\n")
+    for index, directory in enumerate(version_dirs):
+        print(f" {index}     - {directory.name}")
+    if not version_dirs:
         print("  (none yet)")
-    print("\n q     - abort script")
-    version_name = input(
-        "\nType a new version name (e.g. v1 increased variance for Q) or an existing one: "
-    ).strip()
+    print(" Text  - new version (e.g. v3 increased variance for Q)")
+    print(" q     - abort script")
+    answer = input("\nPlease type the index of a version or a new version name: ").strip()
 
-    if version_name == "q":
+    if answer == "q":
         sys.exit("\naborted script execution\n")
-    if version_name == "":
-        sys.exit(f'\n"{version_name}" can not be used as a version name\n')
+    if answer == "":
+        sys.exit(f'\n"{answer}" can not be used as a version name\n')
 
-    if version_name in existing_versions:
+    # a plain integer selects an existing version
+    if answer.isdigit():
+        try:
+            selected_dir = version_dirs[int(answer)]
+        except IndexError:
+            sys.exit(f'\n"{answer}" is not a version index\n')
         print(
-            f'\n > existing version "{version_name}", files with the same length are overwritten'
+            f'\n > existing version "{selected_dir.name}", files with the same length are overwritten'
         )
-    else:
-        print(f'\n > new version "{version_name}"')
+        print(CONSOLE_DIVIDER)
+        return selected_dir
+
+    print(f'\n > new version "{answer}"')
     print(CONSOLE_DIVIDER)
-    return version_results_dir / version_name
+    return version_results_dir / answer
 
 
 def prompt_existing_version(version_results_dir):

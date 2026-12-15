@@ -45,6 +45,7 @@ from modules.filter_runtime.run_filter_on_recording import (
 DEFAULT_SECTION_LENGTH_SECONDS = 120
 REPORT_FILE_NAME = "report.csv"
 EVALUATION_DIR_NAME = "evaluation"
+DESCRIPTION_FILE_NAME = "description.txt"
 
 
 def main():
@@ -54,7 +55,13 @@ def main():
 
     version_dir = prompt_new_or_existing_version(VERSION_RESULTS_DIR)
     section_length_seconds = prompt_section_length(DEFAULT_SECTION_LENGTH_SECONDS)
-    description = input("What changed in this version? (a few words): ").strip()
+    # the description is typed in only once per version, later runs read it from the version folder
+    description_file = version_dir / DESCRIPTION_FILE_NAME
+    if description_file.is_file():
+        description = description_file.read_text().strip()
+        print(f"description: {description}")
+    else:
+        description = input("What changed in this version? (a few words): ").strip()
     print(CONSOLE_DIVIDER)
 
     recording_dirs = find_recording_dirs(RECORDINGS_DIR, IMU_FILE_NAME)
@@ -97,6 +104,7 @@ def main():
         "run mode: parallel (fps only rough values)",
     ]
     save_report(report_rows, header_lines, report_file)
+    description_file.write_text(f"{description}\n")
 
     print(CONSOLE_DIVIDER)
     print(pd.DataFrame(report_rows).to_string(index=False))
