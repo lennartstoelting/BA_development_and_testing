@@ -131,8 +131,7 @@ def find_version_dirs(version_results_dir):
 def prompt_new_or_existing_version(version_results_dir):
     """type a new version name or the name of an existing one, the folder is created later"""
     existing_versions = [
-        directory.name
-        for directory in find_version_dirs(version_results_dir)
+        directory.name for directory in find_version_dirs(version_results_dir)
     ]
     print("\nExisting versions:\n")
     for version_name in existing_versions:
@@ -150,7 +149,9 @@ def prompt_new_or_existing_version(version_results_dir):
         sys.exit(f'\n"{version_name}" can not be used as a version name\n')
 
     if version_name in existing_versions:
-        print(f'\n > existing version "{version_name}", files with the same length are overwritten')
+        print(
+            f'\n > existing version "{version_name}", files with the same length are overwritten'
+        )
     else:
         print(f'\n > new version "{version_name}"')
     print(CONSOLE_DIVIDER)
@@ -158,10 +159,12 @@ def prompt_new_or_existing_version(version_results_dir):
 
 
 def prompt_existing_version(version_results_dir):
-    """only existing versions, a new one is created by scripts/batch_runs_in_parallel/run_filter_all_recordings.py"""
+    """only existing versions, a new one is created by scripts/batch_runs_in_parallel/batch_run_filter.py"""
     version_dirs = find_version_dirs(version_results_dir)
     if not version_dirs:
-        sys.exit("\nno versions yet, run scripts/batch_runs_in_parallel/run_filter_all_recordings.py first\n")
+        sys.exit(
+            "\nno versions yet, run scripts/batch_runs_in_parallel/batch_run_filter.py first\n"
+        )
 
     print("\nThe following versions are available:\n")
     for index, directory in enumerate(version_dirs):

@@ -1,6 +1,6 @@
 """
 Running the filter over one recording and saving its results, shared by
-scripts/single_runs/full esekf/run_filter.py (one recording) and scripts/batch_runs_in_parallel/run_filter_all_recordings.py (all recordings).
+scripts/single_runs/full esekf/run_filter.py (one recording) and scripts/batch_runs_in_parallel/batch_run_filter.py (all recordings).
 
 This file should not contain any of the actual mathematical operations being performed by the filter,
 it's only the connection between the recording files and the filter instance
@@ -68,7 +68,7 @@ def run_filter_on_recording(
     """
     runs the filter over the first section_length_seconds of one recording (None = whole recording),
     returns the finished filter and the time (time.perf_counter, in s) at which each video frame
-    after the calibration was finished, run_filter_all_recordings.py computes the fps from them,
+    after the calibration was finished, batch_run_filter.py computes the fps from them,
     progress_bar_position: line of the progress bar, so parallel runs do not draw over each other,
     print_status: status prints and the summary of the imu samples and video frames the filter
     did not use (single runs), off for batch runs, where they would break the progress bars

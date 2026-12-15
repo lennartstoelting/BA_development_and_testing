@@ -1,5 +1,5 @@
 """
-Draws the filter output of one version (written by run_filter_all_recordings.py) onto the scene videos
+Draws the filter output of one version (written by batch_run_filter.py) onto the scene videos
 of all its recordings at once (one process per recording):
 
 out/version results/<version>/<recording name>/filter_history_30hz_<length>s.csv
@@ -48,7 +48,9 @@ def main():
     output_video_name = filter_poses_video_name(filter_history_name)
 
     filter_history_files = sorted(version_dir.glob(f"*/{filter_history_name}"))
-    print(f"drawing the filter poses of {len(filter_history_files)} recordings in parallel...\n")
+    print(
+        f"drawing the filter poses of {len(filter_history_files)} recordings in parallel...\n"
+    )
     with ProcessPoolExecutor(max_workers=len(filter_history_files)) as executor:
         running_recordings = [
             executor.submit(
@@ -58,7 +60,9 @@ def main():
                 filter_history_file.parent / EVALUATION_DIR_NAME / output_video_name,
                 progress_bar_position,
             )
-            for progress_bar_position, filter_history_file in enumerate(filter_history_files)
+            for progress_bar_position, filter_history_file in enumerate(
+                filter_history_files
+            )
         ]
         # raises the error of a process here, if one failed
         for running in running_recordings:
@@ -66,7 +70,9 @@ def main():
 
     print(CONSOLE_DIVIDER)
     for filter_history_file in filter_history_files:
-        print(f" > {filter_history_file.parent / EVALUATION_DIR_NAME / output_video_name}")
+        print(
+            f" > {filter_history_file.parent / EVALUATION_DIR_NAME / output_video_name}"
+        )
 
 
 if __name__ == "__main__":
