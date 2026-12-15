@@ -4,12 +4,8 @@ import numpy as np
 import time
 
 # ---------------------------------------------------------------------------
-# math
+# rotations
 # ---------------------------------------------------------------------------
-
-
-def normalize_vector(vec):
-    return vec / np.linalg.norm(vec)
 
 
 def R(q):
@@ -100,6 +96,29 @@ def _match_output_to_input_type(var, output):
     if isinstance(var, np.ndarray):
         return np.array(output)
     return output
+
+
+# ---------------------------------------------------------------------------
+# more math
+# ---------------------------------------------------------------------------
+
+
+def normalize_vector(vec):
+    return vec / np.linalg.norm(vec)
+
+
+def euclidean_distance_cost_matrix(measured_positions, predicted_positions):
+    """
+    cost[m, n] = || y_p_m - h_p_n ||
+
+    :param measured_positions: M x 3
+    :param predicted_positions: N x 3
+    :return: M x N cost matrix
+    """
+    differences = (
+        measured_positions[:, np.newaxis, :] - predicted_positions[np.newaxis, :, :]
+    )
+    return np.linalg.norm(differences, axis=2)
 
 
 # ---------------------------------------------------------------------------
