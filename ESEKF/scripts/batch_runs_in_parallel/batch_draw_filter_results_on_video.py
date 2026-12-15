@@ -8,6 +8,7 @@ out/version results/<version>/<recording name>/filter_history_30hz_<length>s.csv
 The original videos and the CSVs are only read.
 """
 
+import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor
 
@@ -73,6 +74,11 @@ def main():
         print(
             f" > {filter_history_file.parent / EVALUATION_DIR_NAME / output_video_name}"
         )
+
+    # desktop notification, so the end of the batch run is noticed without watching the console
+    subprocess.run(
+        ["notify-send", "batch_draw_filter_results_on_video", f"{version_dir.name} done"]
+    )
 
 
 if __name__ == "__main__":

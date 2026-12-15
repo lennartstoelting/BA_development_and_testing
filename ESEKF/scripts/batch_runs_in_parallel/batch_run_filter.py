@@ -14,6 +14,7 @@ The version name is typed in by the user, an existing version folder is used aga
 The recordings run in parallel, so the fps are only a rough value, for exact fps run them one after another.
 """
 
+import subprocess
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
 
@@ -100,6 +101,9 @@ def main():
     print(CONSOLE_DIVIDER)
     print(pd.DataFrame(report_rows).to_string(index=False))
     print(f"\nreport saved to {report_file}")
+
+    # desktop notification, so the end of the batch run is noticed without watching the console
+    subprocess.run(["notify-send", "batch_run_filter", f"{version_dir.name} done"])
 
 
 # ---------------------------------------------------------------------------
