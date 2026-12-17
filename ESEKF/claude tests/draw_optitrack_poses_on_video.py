@@ -5,17 +5,20 @@ the same way draw_poses_on_video.py draws the solvePnP poses: axes on the nose (
 are left out. Nothing from InspireFace or solvePnP is used, so the video shows
 how well the OptiTrack calibration (pivot on the nose, body axes) fits the real faces.
 
-Per video frame
-  1. frame timestamp (Neon) -> OptiTrack time (wall clock + cross correlation of |omega|,
-     find_time_offset from compare_solvepnp_with_optitrack.py)
-  2. Rigid Body 004 (glasses) -> scene camera: rotation from the gyro fit
-     (IMU -> Rigid Body 004, Kabsch on gyro vs OptiTrack angular velocity) times IMU_CAM_ROTATION
-     (Neon: IMU -> scene camera). Also independent of the face detection.
-     The offset between the Rigid Body 004 pivot and the camera (a few cm) is not known and ignored.
-  3. heads into the camera frame (OpenCV: x right, y down, z forward),
-     head axes via HEAD_BODY_FROM_FACE (OptiTrack x forward, y left, z up -> face x right, y forward, z up)
+Positions and orientations come only from the OptiTrack CSV (positions and quaternions of the rigid bodies),
+no gyro, no face detection. Per video frame
+  1. frame timestamp (Neon) -> OptiTrack time: wall clock start time of the take + the constant
+     CLOCK_DIFFERENCE_SECONDS between both clocks
+  2. Rigid Body 004 (glasses) = scene camera: its position and its quaternion, axes only renamed
+     (OptiTrack x forward, y up, z right -> OpenCV x right, y down, z forward)
+  3. heads into the camera frame, axes drawn as x right (red), y forward (green), z up (blue)
 
-Saved to out/<recording name>/optitrack_poses.mp4 (or optitrack_poses_<N>s.mp4 for a section).
+Works with both CSV variants of a recording (same axes), the script asks which one to use:
+    *_unlabeled_markers_removed.csv   original, Rigid Body 004 is tilted by ~16 deg against the real camera,
+                                      so everything is drawn clearly shifted
+    *_pivot_points_modified.csv       corrected by optitrack_modify_pivot_points.py
+
+Saved to out/intermediate tests/<recording name>/optitrack_poses_<CSV variant>.mp4 (..._<N>s.mp4 for a section).
 The original video and the OptiTrack CSV are only read, never written.
 
 Run from anywhere:
@@ -27,83 +30,47 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-import pandas as pd
-from scipy.spatial.transform import Rotation
 from tqdm import tqdm
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # ESEKF/
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # ESEKF/claude tests/
 from compare_solvepnp_with_optitrack import (
     CAMERA_BODY,
+    CAMERA_BODY_FROM_OPENCV,
     HEAD_BODIES,
     HEAD_BODY_FROM_FACE,
-    OPTITRACK_FILE_PATTERN,
     body_pose_at,
-    find_time_offset,
-    kabsch,
     load_optitrack,
 )
 from esekf_config import (
-    IMU_FILE_NAME,
-    OUTPUT_DIR,
+    INTERMEDIATE_TESTS_DIR,
     RECORDINGS_DIR,
     SCENE_VIDEO_FILE_NAME,
     SCENE_VIDEO_TIMESTAMPS_FILE_NAME,
 )
 from modules.definitions.constants import (
-    IMU_CAM_ROTATION,
     NEON_CAMERA_MATRIX,
     NEON_DISTORTION_COEFFICIENTS,
 )
 from modules.filter_runtime.recording_selection import (
     find_recording_dirs,
+    prompt_file_selection,
     prompt_recording_selection,
     prompt_section_length,
     section_file_name,
 )
 from modules.visualization.draw_pose_on_video import draw_solvePnP_axes
 
-OUTPUT_VIDEO_FILE_NAME = "optitrack_poses.mp4"
+OPTITRACK_FILE_PATTERN = "OptiTrack*_[up]*.csv"  # _unlabeled_markers_removed, _pivot_points_modified
+OUTPUT_VIDEO_STEM = "optitrack_poses"
+# Neon clock minus OptiTrack clock, the same in all test_6 recordings within +-15 ms (half a video frame)
+CLOCK_DIFFERENCE_SECONDS = 0.127
 MINIMUM_DEPTH_METERS = (
     0.1  # heads closer than this (or behind the camera) are not drawn
 )
 # half of the Neon scene camera field of view (horizontal, vertical), heads outside are not drawn
 HALF_FIELD_OF_VIEW_DEG = (103 / 2, 77 / 2)
 NOSE_POINT_COLOR = (0, 255, 255)
-# body rates above this count as "moving" for the gyro fit, below 0.03 rad/s as "resting" (gyro bias)
-GYRO_FIT_MOVING_THRESHOLD = 0.2
-GYRO_BIAS_RESTING_THRESHOLD = 0.03
-
-
-def camera_body_from_opencv(imu_data, time_offset, camera_body):
-    """
-    rotation matrix, columns = OpenCV camera axes in Rigid Body 004 axes:
-    (Rigid Body 004 <- IMU, gyro fit) @ (IMU <- camera, IMU_CAM_ROTATION)
-    """
-    imu_times = (
-        imu_data["timestamp [ns]"].to_numpy() / 1e9 - time_offset
-    )  # in OptiTrack time
-    gyro = np.deg2rad(
-        imu_data[["gyro x [deg/s]", "gyro y [deg/s]", "gyro z [deg/s]"]].to_numpy()
-    )
-
-    time, _, rotations = camera_body
-    body_rates = (rotations[:-1].inv() * rotations[1:]).as_rotvec() / np.diff(time)[
-        :, None
-    ]
-    middle_time = (time[:-1] + time[1:]) / 2
-    body_rates_at_imu = np.column_stack(
-        [np.interp(imu_times, middle_time, body_rates[:, axis]) for axis in range(3)]
-    )
-    body_speed = np.linalg.norm(body_rates_at_imu, axis=1)
-    gyro_bias = np.median(gyro[body_speed < GYRO_BIAS_RESTING_THRESHOLD], axis=0)
-    moving = body_speed > GYRO_FIT_MOVING_THRESHOLD
-    body_from_imu = kabsch(gyro[moving] - gyro_bias, body_rates_at_imu[moving])
-
-    imu_from_camera = Rotation.from_quat(
-        IMU_CAM_ROTATION, scalar_first=True
-    ).as_matrix()
-    return body_from_imu @ imu_from_camera
 
 
 def heads_in_camera_frame(bodies, query_times, body_from_camera):
@@ -171,29 +138,14 @@ def draw_nose_point(image, nose_position, camera_matrix, distortion_coefficients
 def main():
     recording_dirs = find_recording_dirs(RECORDINGS_DIR, OPTITRACK_FILE_PATTERN)
     recording_dir = prompt_recording_selection(recording_dirs)
+    csv_path = prompt_file_selection(sorted(recording_dir.glob(OPTITRACK_FILE_PATTERN)))
     section_length_seconds = prompt_section_length()
 
     frame_timestamps = np.fromfile(
         recording_dir / SCENE_VIDEO_TIMESTAMPS_FILE_NAME, dtype="<i8"
     )
-    optitrack_start_epoch, bodies = load_optitrack(
-        sorted(recording_dir.glob(OPTITRACK_FILE_PATTERN))[0]
-    )
-    imu_data = pd.read_csv(recording_dir / IMU_FILE_NAME)
-
-    time_offset, shift, correlation = find_time_offset(
-        imu_data, optitrack_start_epoch, bodies[CAMERA_BODY]
-    )
-    print(
-        f"time sync: wall clock {1000 * shift:+.0f} ms (cross correlation r = {correlation:.3f})"
-    )
-    body_from_camera = camera_body_from_opencv(
-        imu_data, time_offset, bodies[CAMERA_BODY]
-    )
-    print(
-        "Rigid Body 004 <- camera (rotvec deg):",
-        np.degrees(Rotation.from_matrix(body_from_camera).as_rotvec()).round(1),
-    )
+    optitrack_start_epoch, bodies = load_optitrack(csv_path)
+    time_offset = optitrack_start_epoch + CLOCK_DIFFERENCE_SECONDS
 
     video_path = recording_dir / SCENE_VIDEO_FILE_NAME
     video = cv2.VideoCapture(str(video_path))
@@ -206,10 +158,11 @@ def main():
             int(np.count_nonzero(frame_timestamps <= section_end)), frames_to_process
         )
 
+    csv_variant = csv_path.stem.split("_", 1)[1]
     output_video_path = (
-        OUTPUT_DIR
+        INTERMEDIATE_TESTS_DIR
         / recording_dir.name
-        / section_file_name(OUTPUT_VIDEO_FILE_NAME, section_length_seconds)
+        / section_file_name(f"{OUTPUT_VIDEO_STEM}_{csv_variant}.mp4", section_length_seconds)
     )
     output_video_path.parent.mkdir(parents=True, exist_ok=True)
     frame_size = (
@@ -225,7 +178,7 @@ def main():
 
     # all OptiTrack poses for all frames of the section, computed once before drawing
     optitrack_times = frame_timestamps[:frames_to_process] / 1e9 - time_offset
-    heads = heads_in_camera_frame(bodies, optitrack_times, body_from_camera)
+    heads = heads_in_camera_frame(bodies, optitrack_times, CAMERA_BODY_FROM_OPENCV)
 
     try:
         progress_bar = tqdm(total=frames_to_process, unit=" frame")
