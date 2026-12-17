@@ -2,7 +2,7 @@
 Throwaway check (not reviewed): draws the preprocessed OptiTrack ground truth (gt_local.csv) onto the scene video,
 to see if the RB4 -> IMU correction and the IMU -> camera transformation put the heads on the noses.
 
-gt_local.csv (scripts/evaluation/ground_truth_preprocessing.py) is already in the IMU frame of every sample,
+gt_local.csv (scripts/ground_truth_preprocessing.py) is already in the IMU frame of every sample,
 so only the IMU -> camera step of the filter's face measurement model (speaker_kinematics_sym.py) is left:
     p_c = R(Δq)^T ( p_local - Δp )
     R_c = R(Δq)^T R(q_local)
@@ -56,7 +56,7 @@ from esekf_config import PROJECT_ROOT
 
 # scripts/ is no package, so ground_truth_preprocessing.py is loaded by its path
 _preprocessing_spec = importlib.util.spec_from_file_location(
-    "ground_truth_preprocessing", PROJECT_ROOT / "scripts" / "evaluation" / "ground_truth_preprocessing.py"
+    "ground_truth_preprocessing", PROJECT_ROOT / "scripts" / "ground_truth_preprocessing.py"
 )
 ground_truth_preprocessing = importlib.util.module_from_spec(_preprocessing_spec)
 _preprocessing_spec.loader.exec_module(ground_truth_preprocessing)

@@ -1,6 +1,6 @@
 """
 Throwaway check (not reviewed): rotation between the IMU axes and the RB4 axes,
-used for IMU_TO_RIGID_BODY_ROTATION_VECTOR_DEG in scripts/evaluation/ground_truth_preprocessing.py
+used for IMU_TO_RIGID_BODY_ROTATION_VECTOR_DEG in scripts/ground_truth_preprocessing.py
 
 Both sensors sit rigidly on the glasses, so they measure the same rotation, only in differently aligned axes:
     omega_RB4 = R_corr omega_IMU
@@ -31,7 +31,7 @@ from esekf_config import PROJECT_ROOT
 
 # scripts/ is no package, so ground_truth_preprocessing.py is loaded by its path
 _preprocessing_spec = importlib.util.spec_from_file_location(
-    "ground_truth_preprocessing", PROJECT_ROOT / "scripts" / "evaluation" / "ground_truth_preprocessing.py"
+    "ground_truth_preprocessing", PROJECT_ROOT / "scripts" / "ground_truth_preprocessing.py"
 )
 ground_truth_preprocessing = importlib.util.module_from_spec(_preprocessing_spec)
 _preprocessing_spec.loader.exec_module(ground_truth_preprocessing)
