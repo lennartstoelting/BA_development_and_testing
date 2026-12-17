@@ -26,6 +26,7 @@ import numpy as np
 import pandas as pd
 
 from esekf_config import (
+    DATA_DIR_NAME,
     FILTER_HISTORY_FILE_NAME,
     IMU_FILE_NAME,
     IMU_HISTORY_FILE_NAME,
@@ -49,8 +50,6 @@ from modules.filter_runtime.run_filter_on_recording import (
 DEFAULT_SECTION_LENGTH_SECONDS = 120
 REPORT_FILE_NAME = "report.csv"
 EVALUATION_DIR_NAME = "evaluation"
-# filter histories and the ground truth of one recording, the evaluation only reads from here
-DATA_DIR_NAME = "data"
 DESCRIPTION_FILE_NAME = "description.txt"
 # longer header lines of the report are wrapped onto several lines
 REPORT_HEADER_LINE_LENGTH = 100

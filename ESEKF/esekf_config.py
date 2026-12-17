@@ -31,6 +31,15 @@ IMU_HISTORY_FILE_NAME = "imu_history_110hz.csv"  # one row per imu sample, imu s
 FILTER_HISTORY_FILE_NAME = "filter_history_30hz.csv"  # one block per video frame, imu and all speakers
 FACE_DETECTIONS_FILE_NAME = "face_detections.csv"
 
+# out/version results/<version>/<recording name>/data/: the batch run results and, after
+# scripts/evaluation/data_postprocessing.py, predictions and ground truth of the same run, the evaluation only reads from here
+DATA_DIR_NAME = "data"
+PRED_GLOBAL_FILE_NAME = "pred_global_30hz.csv"  # filter history without the tentative speakers
+PRED_LOCAL_FILE_NAME = "pred_local_30hz.csv"  # the same, in the IMU frame of every video frame
+GT_GLOBAL_FILE_NAME = "gt_global.csv"
+GT_LOCAL_FILE_NAME = "gt_local.csv"
+GT_GLOBAL_ALIGNED_FILE_NAME = "gt_global_aligned.csv"  # origin and yaw aligned with the filter start
+
 # dilled functions, discrete time (used by the filter) and continuous time (observability)
 DISCRETE_FILTER_FUNCS_FILE = FILTER_FUNCS_DIR / "discrete_filter_funcs.pkl"
 CONTINUOUS_FILTER_FUNCS_FILE = FILTER_FUNCS_DIR / "continuous_filter_funcs.pkl"
