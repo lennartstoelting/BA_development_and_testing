@@ -5,8 +5,10 @@ and saves everything into one version folder:
 out/version results/<version>/
     report_<length>s.csv        one row per recording: frames processed, fps
     <recording name>/
-        imu_history_110hz_<length>s.csv
-        filter_history_30hz_<length>s.csv
+        data/                   only read by the evaluation
+            imu_history_110hz_<length>s.csv
+            filter_history_30hz_<length>s.csv
+            (after postprocessing: filter history 30 Hz local, gt_global, gt_local)
         evaluation/             later: visualizations and evaluation of this recording
 
 The version name is typed in by the user, an existing version folder is used again
@@ -47,6 +49,8 @@ from modules.filter_runtime.run_filter_on_recording import (
 DEFAULT_SECTION_LENGTH_SECONDS = 120
 REPORT_FILE_NAME = "report.csv"
 EVALUATION_DIR_NAME = "evaluation"
+# filter histories and the ground truth of one recording, the evaluation only reads from here
+DATA_DIR_NAME = "data"
 DESCRIPTION_FILE_NAME = "description.txt"
 # longer header lines of the report are wrapped onto several lines
 REPORT_HEADER_LINE_LENGTH = 100
@@ -138,11 +142,13 @@ def run_and_save_recording(
     save_imu_history(
         esekf.imu_history,
         recording_output_dir
+        / DATA_DIR_NAME
         / section_file_name(IMU_HISTORY_FILE_NAME, section_length_seconds),
     )
     save_filter_history(
         esekf.filter_history,
         recording_output_dir
+        / DATA_DIR_NAME
         / section_file_name(FILTER_HISTORY_FILE_NAME, section_length_seconds),
     )
     (recording_output_dir / EVALUATION_DIR_NAME).mkdir(parents=True, exist_ok=True)
