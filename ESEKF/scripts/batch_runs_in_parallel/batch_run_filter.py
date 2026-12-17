@@ -3,7 +3,7 @@ Runs the filter with the current code over all recordings at once (one process p
 and saves everything into one version folder:
 
 out/version results/<version>/
-    report_<length>s.csv        one row per recording: fps, number of speaker ids, ...
+    report_<length>s.csv        one row per recording: frames processed, fps
     <recording name>/
         imu_history_110hz_<length>s.csv
         filter_history_30hz_<length>s.csv
@@ -14,7 +14,9 @@ The version name is typed in by the user, an existing version folder is used aga
 The recordings run in parallel, so the fps are only a rough value, for exact fps run them one after another.
 """
 
+import csv
 import subprocess
+import textwrap
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
 
@@ -46,6 +48,8 @@ DEFAULT_SECTION_LENGTH_SECONDS = 120
 REPORT_FILE_NAME = "report.csv"
 EVALUATION_DIR_NAME = "evaluation"
 DESCRIPTION_FILE_NAME = "description.txt"
+# longer header lines of the report are wrapped onto several lines
+REPORT_HEADER_LINE_LENGTH = 100
 
 
 def main():
@@ -99,9 +103,9 @@ def main():
     header_lines = [
         f"version: {version_dir.name}",
         f"description: {description}",
-        f"section length: {section_length_seconds or 'whole recording'} s",
+        f"section length: {f'{section_length_seconds} s' if section_length_seconds else 'whole recording'}",
         f"date: {datetime.now().strftime('%Y-%m-%d %H:%M')}",
-        "run mode: parallel (fps only rough values)",
+        "run mode: parallel with face detections (fps only rough values)",
     ]
     save_report(report_rows, header_lines, report_file)
     description_file.write_text(f"{description}\n")
@@ -146,7 +150,6 @@ def run_and_save_recording(
     return {
         "recording": recording_dir.name,
         **fps_per_third(frame_finished_times),
-        **speaker_id_counts(esekf),
     }
 
 
@@ -179,44 +182,25 @@ def fps_per_third(frame_finished_times):
     return fps
 
 
-def speaker_id_counts(esekf):
-    """
-    all ids ever given out (tentative ones included), all ids that were confirmed at least once,
-    and the ids still in the state after the last processed frame
-    """
-    if not esekf.filter_history:
-        return {"ids all": esekf._next_speaker_id}
-
-    # columns: [timestamp_ns, elapsed_time, state_part, speaker_id, *state], see Filter._log_full_state
-    history = pd.DataFrame(
-        [row[:4] for row in esekf.filter_history],
-        columns=["timestamp_ns", "elapsed_time", "state_part", "speaker_id"],
-    )
-    speaker_rows = history[history["state_part"] != "imu"]
-    confirmed_rows = speaker_rows[speaker_rows["state_part"] == "speaker"]
-    last_frame_rows = speaker_rows[
-        speaker_rows["timestamp_ns"] == history["timestamp_ns"].iloc[-1]
-    ]
-    return {
-        "ids all": esekf._next_speaker_id,
-        "ids confirmed": confirmed_rows["speaker_id"].nunique(),
-        "ids confirmed remaining at end": (
-            last_frame_rows["state_part"] == "speaker"
-        ).sum(),
-    }
-
-
 # ---------------------------------------------------------------------------
 # saving
 # ---------------------------------------------------------------------------
 
 
 def save_report(report_rows, header_lines, report_file):
-    """header lines start with #, read the report back with pd.read_csv(report_file, comment="#")"""
+    """
+    header lines start with #, long ones are wrapped onto several lines,
+    each header line is one quoted cell, so commas in the description do not split it into columns
+    (therefore pd.read_csv(comment="#") does not work, skip the header lines with skiprows instead)
+    """
     report_file.parent.mkdir(parents=True, exist_ok=True)
-    with open(report_file, "w") as file:
+    with open(report_file, "w", newline="") as file:
+        header_writer = csv.writer(file, lineterminator="\n")
         for line in header_lines:
-            file.write(f"# {line}\n")
+            for wrapped_line in textwrap.wrap(
+                line, REPORT_HEADER_LINE_LENGTH, subsequent_indent="    "
+            ):
+                header_writer.writerow([f"# {wrapped_line}"])
         pd.DataFrame(report_rows).to_csv(file, index=False, float_format="%.2f")
 
 
