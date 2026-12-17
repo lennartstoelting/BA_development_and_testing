@@ -25,6 +25,8 @@ FILTER_FUNCS_DIR = OUTPUT_DIR / "filter_funcs"
 INTERMEDIATE_TESTS_DIR = OUTPUT_DIR / "intermediate tests"
 # out/version results/<version>/<recording name>/ for the runs of scripts/batch_runs_in_parallel/
 VERSION_RESULTS_DIR = OUTPUT_DIR / "version results"
+# out/preprocessed_gt/<recording name>/ for the OptiTrack ground truth, written by scripts/evaluation/ground_truth_preprocessing.py
+PREPROCESSED_GROUND_TRUTH_DIR = OUTPUT_DIR / "preprocessed_gt"
 IMU_HISTORY_FILE_NAME = "imu_history_110hz.csv"  # one row per imu sample, imu state only
 FILTER_HISTORY_FILE_NAME = "filter_history_30hz.csv"  # one block per video frame, imu and all speakers
 FACE_DETECTIONS_FILE_NAME = "face_detections.csv"
