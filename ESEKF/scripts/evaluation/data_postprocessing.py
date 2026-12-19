@@ -88,9 +88,8 @@ def postprocess_run(recording_dir, section_length_seconds):
     )
 
 
-def main():
-    version_dir = prompt_existing_version(VERSION_RESULTS_DIR)
-
+def postprocess_version(version_dir):
+    """every filter history in the data folders of version_dir, no prompts, can be called from a script that bundles all steps"""
     runs = [
         (recording_dir, section_length_seconds)
         for recording_dir in sorted(version_dir.iterdir())
@@ -106,6 +105,11 @@ def main():
     for recording_dir, section_length_seconds in runs:
         postprocess_run(recording_dir, section_length_seconds)
     print(CONSOLE_DIVIDER)
+
+
+def main():
+    version_dir = prompt_existing_version(VERSION_RESULTS_DIR)
+    postprocess_version(version_dir)
 
 
 if __name__ == "__main__":

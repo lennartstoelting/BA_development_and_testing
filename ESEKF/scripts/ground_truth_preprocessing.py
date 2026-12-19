@@ -1,4 +1,14 @@
 """
+summary:
+cleans up the optitrack ground truth data
+- remove unlabeled markers
+- millimeter to meters
+- axis convention
+- tiny measurerment offset and rotation correction
+- create gt_local
+
+long version
+
 Ground truth preprocessing: turns the raw OptiTrack (Motive) exports into the ground truth
 that all evaluation scripts work with.
 Ideally this only has to run once, the results do not depend on the filter version.
@@ -14,12 +24,10 @@ Position X Y Z, empty cells for tracking gaps), only the numbers change:
 - millimeters -> meters ("Length Units" in the header row says Meters)
 - axis conventions: Motive is y up, the base convention is x right, y forward, z up,
   for the global frame and for the body axes of every rigid body (y = viewing direction of the face)
-- RB4 orientation -> actual IMU orientation, two constant rotations:
-    1. gyro fit: the RB4 markers are not aligned with the IMU axes (~9.5 deg, independent of the camera)
-    2. face direction fit: the camera looks ~2.9 deg higher than IMU_CAM_ROTATION (102 deg) says,
-       fitted to the image directions of the face detections, so NOT independent of the face detection
-  the RB4 position is used as the IMU position, the head pivots (RB1-3) are left as they are
-  (they sit ~2-6 cm in front of the nose tip)
+- RB4 pose -> actual IMU pose, one constant rotation and one constant offset (in RB4 / IMU body axes),
+  fitted to OptiTrack head markers clicked in the scene video (claude tests/marker_click_fit.py),
+  independent of the IMU data and of the face detection, see RIGID_BODY_TO_IMU_OFFSET
+  the head pivots (RB1-3) are left as they are (they sit ~2-6 cm in front of the nose tip)
 - gt_local.csv: every sample transformed so that the IMU is the origin
 - p_local = R(q_IMU)^T (p - p_IMU),   q_local = q_IMU^* ⊗ q
 
@@ -171,37 +179,45 @@ def convert_to_base_conventions(rigid_bodies):
 
 IMU_RIGID_BODY_NAME = "Rigid Body 004"
 
-# RB4 is not mounted exactly along the IMU axes: rotation IMU body -> RB4 body (base conventions), R_IMU = R_RB4 R_corr.
-# Kabsch fit of gyro omega vs. RB4 angular velocity, same in all four recordings (spread < 0.3 deg)
-IMU_TO_RIGID_BODY_ROTATION_VECTOR_DEG = np.array([-4.93, -6.39, 5.03])
+# RB4 is not aligned with the IMU: constant rotation IMU body -> RB4 body (base conventions), R_IMU = R_RB4 R_corr.
+# Fitted to clicked OptiTrack head markers in the scene video (claude tests/marker_click_fit.py, 39 frames from
+# Kartenspiel, Infostand and Museum, spread between the recordings < 0.5 deg), no IMU data and no face detection:
+# the fit gives the OpenCV camera orientation and position relative to RB4 (R_m, t), the filter's IMU -> camera
+# transform (IMU_CAM_ROTATION 102 deg, IMU_CAM_TRANSLATION) turns that into the IMU:
+#     R_corr = P^T R_m^T R(Δq)^T,   P = base body axes -> OpenCV axes (90 deg permutation)
+# (before: gyro Kabsch fit [-4.93, -6.39, 5.03] + face direction fit [2.93, -0.36, -0.18] = [-1.98, -6.62, 5.03],
+#  0.5 deg away from this one)
+IMU_TO_RIGID_BODY_ROTATION_VECTOR_DEG = np.array([-2.47, -6.67, 4.73])
 Q_IMU_TO_RIGID_BODY = quat_from_axis_angle(
     np.deg2rad(IMU_TO_RIGID_BODY_ROTATION_VECTOR_DEG), small_angle=False
 )
 
-# Extra IMU rotation fitted to the image directions of the face detections: the camera looks ~2.9 deg further up
-# (same as IMU_CAM_ROTATION ~ 99.1 instead of 102 deg, which stays unchanged in the filter)
-FACE_DIRECTION_CORRECTION_ROTATION_VECTOR_DEG = np.array([2.93, -0.36, -0.18])
-Q_FACE_DIRECTION_CORRECTION = quat_from_axis_angle(
-    np.deg2rad(FACE_DIRECTION_CORRECTION_ROTATION_VECTOR_DEG), small_angle=False
-)
+# IMU position relative to the RB4 pivot, in IMU body axes [m], same fit:
+#     p_IMU = p_RB4 + R(q_IMU) d,   d = -(Δp + R(Δq) t)
+# (the camera sits ~2 cm in front of and ~1 cm above the RB4 pivot; spread between the recordings ~1 cm)
+RIGID_BODY_TO_IMU_OFFSET = np.array([-0.003, 0.023, 0.011])
 
 
 def correct_rigid_body_to_imu(rigid_bodies):
     """
-    q_IMU = q_RB4 ⊗ q_corr ⊗ q_face
-    The RB4 pivot is used as the IMU position, so the position stays as it is
+    q_IMU = q_RB4 ⊗ q_corr
+    p_IMU = p_RB4 + R(q_IMU) d
+    rows with tracking gaps (NaN) stay NaN
     """
     quaternions, positions = rigid_bodies[IMU_RIGID_BODY_NAME]
-    rigid_bodies[IMU_RIGID_BODY_NAME] = (
-        np.array(
-            [
-                left_quat_matrix(left_quat_matrix(quaternion) @ Q_IMU_TO_RIGID_BODY)
-                @ Q_FACE_DIRECTION_CORRECTION
-                for quaternion in quaternions
-            ]
-        ),
-        positions,
+    imu_quaternions = np.array(
+        [
+            left_quat_matrix(quaternion) @ Q_IMU_TO_RIGID_BODY
+            for quaternion in quaternions
+        ]
     )
+    imu_positions = np.array(
+        [
+            position + R(imu_quaternion) @ RIGID_BODY_TO_IMU_OFFSET
+            for imu_quaternion, position in zip(imu_quaternions, positions)
+        ]
+    )
+    rigid_bodies[IMU_RIGID_BODY_NAME] = (imu_quaternions, imu_positions)
     return rigid_bodies
 
 
@@ -303,38 +319,48 @@ def save_like_motive_export(
             )
 
 
-def main():
+def preprocess_recording(recording_dir):
+    """one recording: raw Motive export -> PREPROCESSED_GROUND_TRUTH_DIR/<recording name>/gt_global.csv, gt_local.csv"""
+    timer = Timer()
+    optitrack_path = find_optitrack_file(recording_dir)
+
+    print(f"\n{recording_dir.name}\n  reading {optitrack_path.name}")
+    header, frames, time, rigid_bodies = read_rigid_bodies(optitrack_path)
+    print(f"  read {len(frames)} samples {timer.check()}")
+
+    rigid_bodies = convert_to_base_conventions(rigid_bodies)
+    rigid_bodies = correct_rigid_body_to_imu(rigid_bodies)
+    output_dir = PREPROCESSED_GROUND_TRUTH_DIR / recording_dir.name
+    save_like_motive_export(
+        header,
+        frames,
+        time,
+        rigid_bodies,
+        output_dir / "gt_global.csv",
+        coordinate_space="Global",
+    )
+    print(f"  saved gt_global.csv {timer.check()}")
+
+    local_rigid_bodies = transform_to_imu_frame(rigid_bodies)
+    save_like_motive_export(
+        header,
+        frames,
+        time,
+        local_rigid_bodies,
+        output_dir / "gt_local.csv",
+        coordinate_space="Local IMU",
+    )
+    print(f"  saved gt_local.csv {timer.check()}")
+
+
+def preprocess_ground_truth():
+    """all recordings in RECORDINGS_DIR, no prompts, can be called from a script that bundles all steps"""
     for recording_dir in find_recording_dirs(RECORDINGS_DIR, "OptiTrack Take *.csv"):
-        timer = Timer()
-        optitrack_path = find_optitrack_file(recording_dir)
+        preprocess_recording(recording_dir)
 
-        print(f"\n{recording_dir.name}\n  reading {optitrack_path.name}")
-        header, frames, time, rigid_bodies = read_rigid_bodies(optitrack_path)
-        print(f"  read {len(frames)} samples {timer.check()}")
 
-        rigid_bodies = convert_to_base_conventions(rigid_bodies)
-        rigid_bodies = correct_rigid_body_to_imu(rigid_bodies)
-        output_dir = PREPROCESSED_GROUND_TRUTH_DIR / recording_dir.name
-        save_like_motive_export(
-            header,
-            frames,
-            time,
-            rigid_bodies,
-            output_dir / "gt_global.csv",
-            coordinate_space="Global",
-        )
-        print(f"  saved gt_global.csv {timer.check()}")
-
-        local_rigid_bodies = transform_to_imu_frame(rigid_bodies)
-        save_like_motive_export(
-            header,
-            frames,
-            time,
-            local_rigid_bodies,
-            output_dir / "gt_local.csv",
-            coordinate_space="Local IMU",
-        )
-        print(f"  saved gt_local.csv {timer.check()}")
+def main():
+    preprocess_ground_truth()
 
 
 if __name__ == "__main__":
