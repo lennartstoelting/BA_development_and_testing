@@ -1,5 +1,8 @@
 """
-Draws one pose into one video frame, nothing else (no file handling, no time sync, no frame conversions).
+Draws one pose into one video frame, nothing else (no file handling, no time sync, the drawing itself
+converts no frames).
+Next to it, as a separate helper the callers use before drawing:
+transform_pose_from_imu_to_camera_frame (IMU frame -> OpenCV camera frame, fixed IMU -> camera transform).
 
 Input is a pose already in the OpenCV camera frame of the Neon scene camera (x right, y down, z forward):
     p_in_local_cam    (3,)  [m]
@@ -20,10 +23,12 @@ import cv2
 import numpy as np
 
 from modules.definitions.constants import (
+    IMU_CAM_ROTATION,
+    IMU_CAM_TRANSLATION,
     NEON_CAMERA_MATRIX,
     NEON_DISTORTION_COEFFICIENTS,
 )
-from modules.definitions.helper_funcs import R
+from modules.definitions.helper_funcs import R, left_quat_matrix, quat_inv
 
 AXIS_LENGTH_METERS = 0.1
 POINT_RADIUS_PIXELS = 6
@@ -35,6 +40,20 @@ AXIS_COLORS = [(0, 0, 255), (0, 255, 0), (255, 0, 0)]  # x red, y green, z blue
 MINIMUM_DEPTH_METERS = 0.1
 # half of the Neon scene camera field of view (horizontal, vertical)
 HALF_FIELD_OF_VIEW_DEG = (103 / 2, 77 / 2)
+
+# fixed IMU -> camera transform (constants.py), Δp and Δq
+DELTA_P = np.asarray(IMU_CAM_TRANSLATION, dtype=float)
+DELTA_Q = np.asarray(IMU_CAM_ROTATION, dtype=float)
+
+
+def transform_pose_from_imu_to_camera_frame(p_local, q_local):
+    """
+    pose in the IMU frame (IMU at the origin) -> pose in the OpenCV camera frame,
+    p_cam = R(Δq)^T (p_local - Δp),  q_cam = Δq^* ⊗ q_local
+    """
+    p_cam = R(DELTA_Q).T @ (np.asarray(p_local, dtype=float) - DELTA_P)
+    q_cam = left_quat_matrix(quat_inv(DELTA_Q)) @ np.asarray(q_local, dtype=float)
+    return p_cam, q_cam
 
 
 def is_in_field_of_view(p_in_local_cam):
