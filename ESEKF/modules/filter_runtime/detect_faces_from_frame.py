@@ -90,40 +90,18 @@ class FaceDetector:
         for face_index, face in enumerate(inspire_faces):
             face_pose_start = time.perf_counter()
             dense_points = self.session.get_face_dense_landmark(face)
-
-            inspire_face_2D_image_points = np.array(
-                dense_points[LANDMARK_INDICES[:, 0]]
-            )
-            success, rotation_vector, translation_vector = cv2.solvePnP(
+            detected_face = face_from_dense_landmarks(
+                dense_points,
+                face_index,
+                list(face.location),
+                face.detection_confidence,
                 self.mediapipe_3D_object_points,
-                inspire_face_2D_image_points,
-                NEON_CAMERA_MATRIX,
-                NEON_DISTORTION_COEFFICIENTS,
-                flags=cv2.SOLVEPNP_SQPNP,
-            )
-            if not success:
-                self.last_face_pose_times.append(time.perf_counter() - face_pose_start)
-                self.last_failed_face_indices.append(face_index)
-                continue
-
-            # pose in the camera frame (OpenCV)
-            # solvePnP returns (3, 1) columns -> (3,)
-            nose_tip_position = translation_vector.reshape(3)
-            # rotation_vector is a Rodrigues vector (axis-angle notation)
-            orientation_quaternion = quat_from_axis_angle(
-                rotation_vector.reshape(3), small_angle=False
             )
             self.last_face_pose_times.append(time.perf_counter() - face_pose_start)
-
-            faces.append(
-                Face(
-                    face_index=face_index,
-                    box=list(face.location),
-                    confidence=face.detection_confidence,
-                    position=nose_tip_position,
-                    orientation=orientation_quaternion,
-                )
-            )
+            if detected_face is None:
+                self.last_failed_face_indices.append(face_index)
+                continue
+            faces.append(detected_face)
         return faces
 
     def close(self):
@@ -136,6 +114,46 @@ class FaceDetector:
 
     def __exit__(self, *exception_info):
         self.close()
+
+
+# ---------------------------------------------------------------------------
+# landmarks -> pose (solvePnP)
+# ---------------------------------------------------------------------------
+
+
+def face_from_dense_landmarks(
+    dense_points, face_index, box, confidence, mediapipe_3D_object_points
+):
+    """
+    InspireFace dense landmarks of one face -> Face (solvePnP), None if solvePnP fails,
+    used by FaceDetector.detect() and by the run with cached face detections
+    (modules/evaluation/run_filter_on_recording_using_cached_face_detections.py)
+    """
+    inspire_face_2D_image_points = np.array(dense_points[LANDMARK_INDICES[:, 0]])
+    success, rotation_vector, translation_vector = cv2.solvePnP(
+        mediapipe_3D_object_points,
+        inspire_face_2D_image_points,
+        NEON_CAMERA_MATRIX,
+        NEON_DISTORTION_COEFFICIENTS,
+        flags=cv2.SOLVEPNP_SQPNP,
+    )
+    if not success:
+        return None
+
+    # pose in the camera frame (OpenCV)
+    # solvePnP returns (3, 1) columns -> (3,)
+    nose_tip_position = translation_vector.reshape(3)
+    # rotation_vector is a Rodrigues vector (axis-angle notation)
+    orientation_quaternion = quat_from_axis_angle(
+        rotation_vector.reshape(3), small_angle=False
+    )
+    return Face(
+        face_index=face_index,
+        box=box,
+        confidence=confidence,
+        position=nose_tip_position,
+        orientation=orientation_quaternion,
+    )
 
 
 # ---------------------------------------------------------------------------
