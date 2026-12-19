@@ -1,6 +1,6 @@
 """
 Draws the filter results of one version (prompted) into the Neon scene video of every recording of that
-version, one recording after another, only run when the results should be looked at.
+version, all recordings at once (one process per recording), only run when the results should be looked at.
 
     out/version results/<version>/<recording name>/read_only_data/pred_local_30hz.csv  +  lab recording scene video
         -> out/version results/<version>/<recording name>/visualization/filter_results_drawn_in_video.mp4
@@ -23,6 +23,8 @@ The scene video and pred_local_30hz.csv are only read.
 Run from ESEKF/:
     python scripts/evaluation/visualization/draw_filter_results_of_version_in_video.py
 """
+
+from concurrent.futures import ProcessPoolExecutor
 
 import cv2
 import numpy as np
@@ -89,10 +91,12 @@ def read_speaker_poses_per_frame(pred_local_file):
     return poses_per_frame
 
 
-def draw_recording(version_recording_dir):
-    """filter results of one recording of the version -> visualization/filter_results_drawn_in_video.mp4"""
+def draw_recording(version_recording_dir, progress_bar_position=0):
+    """
+    filter results of one recording of the version -> visualization/filter_results_drawn_in_video.mp4,
+    progress_bar_position: line of the progress bar, so parallel runs do not draw over each other
+    """
     recording_dir = RECORDINGS_DIR / version_recording_dir.name  # original recording
-    print(f"\n{version_recording_dir.name}\n  reading {PRED_LOCAL_FILE_NAME}")
     poses_per_frame = read_speaker_poses_per_frame(
         data_file(version_recording_dir, PRED_LOCAL_FILE_NAME)
     )
@@ -108,7 +112,9 @@ def draw_recording(version_recording_dir):
         int(video.get(cv2.CAP_PROP_FRAME_WIDTH)),
         int(video.get(cv2.CAP_PROP_FRAME_HEIGHT)),
     )
-    output_path = version_recording_dir / VISUALIZATION_DIR_NAME / OUTPUT_VIDEO_FILE_NAME
+    output_path = (
+        version_recording_dir / VISUALIZATION_DIR_NAME / OUTPUT_VIDEO_FILE_NAME
+    )
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output = cv2.VideoWriter(
         str(output_path),
@@ -118,7 +124,12 @@ def draw_recording(version_recording_dir):
     )
 
     try:
-        for frame_index in tqdm(range(frame_count), unit=" frame"):
+        for frame_index in tqdm(
+            range(frame_count),
+            unit=" frame",
+            desc=version_recording_dir.name,
+            position=progress_bar_position,
+        ):
             frame_was_read, frame = video.read()
             if not frame_was_read:
                 break
@@ -140,11 +151,11 @@ def draw_recording(version_recording_dir):
     finally:
         video.release()
         output.release()
-    print(f"  saved {output_path}")
+    return output_path
 
 
 def draw_filter_results_of_version_in_videos(version_dir):
-    """every recording of version_dir that has a pred_local_30hz.csv, one after another, no prompts"""
+    """every recording of version_dir that has a pred_local_30hz.csv, all at once (one process each), no prompts"""
     version_recording_dirs = [
         recording_dir
         for recording_dir in sorted(version_dir.iterdir())
@@ -155,9 +166,24 @@ def draw_filter_results_of_version_in_videos(version_dir):
             f"no {PRED_LOCAL_FILE_NAME} in this version, run postprocess_filter_results.py first"
         )
         return
-    for version_recording_dir in version_recording_dirs:
-        draw_recording(version_recording_dir)
+    print(
+        f"drawing the filter results of {len(version_recording_dirs)} recordings in parallel...\n"
+    )
+    with ProcessPoolExecutor(max_workers=len(version_recording_dirs)) as executor:
+        running_recordings = [
+            executor.submit(
+                draw_recording, version_recording_dir, progress_bar_position
+            )
+            for progress_bar_position, version_recording_dir in enumerate(
+                version_recording_dirs
+            )
+        ]
+        # same order as version_recording_dirs, raises the error of a process here, if one failed
+        output_paths = [running.result() for running in running_recordings]
+
     print(CONSOLE_DIVIDER)
+    for output_path in output_paths:
+        print(f" > {output_path}")
 
 
 def main():
