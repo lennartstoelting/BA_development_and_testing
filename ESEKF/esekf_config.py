@@ -25,20 +25,30 @@ FILTER_FUNCS_DIR = OUTPUT_DIR / "filter_funcs"
 INTERMEDIATE_TESTS_DIR = OUTPUT_DIR / "intermediate tests"
 # out/version results/<version>/<recording name>/ for the runs of scripts/batch_runs_in_parallel/
 VERSION_RESULTS_DIR = OUTPUT_DIR / "version results"
-# out/preprocessed_gt/<recording name>/ for the OptiTrack ground truth, written by scripts/ground_truth_preprocessing.py
+# out/preprocessed_gt/<recording name>/ for the OptiTrack ground truth, written by scripts/evaluation/data_pre_and_post_processing/preprocess_ground_truth.py
 PREPROCESSED_GROUND_TRUTH_DIR = OUTPUT_DIR / "preprocessed_gt"
-IMU_HISTORY_FILE_NAME = "imu_history_110hz.csv"  # one row per imu sample, imu state only
-FILTER_HISTORY_FILE_NAME = "filter_history_30hz.csv"  # one block per video frame, imu and all speakers
+IMU_HISTORY_FILE_NAME = (
+    "imu_history_110hz.csv"  # one row per imu sample, imu state only
+)
+FILTER_HISTORY_FILE_NAME = (
+    "filter_history_30hz.csv"  # one block per video frame, imu and all speakers
+)
 FACE_DETECTIONS_FILE_NAME = "face_detections.csv"
 
 # out/version results/<version>/<recording name>/data/: the batch run results and, after
-# scripts/evaluation/data_postprocessing.py, predictions and ground truth of the same run, the evaluation only reads from here
+# postprocess_filter_results.py and postprocess_ground_truth.py (scripts/evaluation/data_pre_and_post_processing), predictions and ground truth of the same run, the evaluation only reads from here
 DATA_DIR_NAME = "data"
-PRED_GLOBAL_FILE_NAME = "pred_global_30hz.csv"  # filter history without the tentative speakers
-PRED_LOCAL_FILE_NAME = "pred_local_30hz.csv"  # the same, in the IMU frame of every video frame
+PRED_GLOBAL_FILE_NAME = (
+    "pred_global_30hz.csv"  # filter history without the tentative speakers
+)
+PRED_LOCAL_FILE_NAME = (
+    "pred_local_30hz.csv"  # the same, in the IMU frame of every video frame
+)
 GT_GLOBAL_FILE_NAME = "gt_global.csv"
 GT_LOCAL_FILE_NAME = "gt_local.csv"
-GT_GLOBAL_ALIGNED_FILE_NAME = "gt_global_aligned.csv"  # origin and yaw aligned with the filter start
+GT_GLOBAL_ALIGNED_FILE_NAME = (
+    "gt_global_aligned.csv"  # origin and yaw aligned with the filter start
+)
 
 # dilled functions, discrete time (used by the filter) and continuous time (observability)
 DISCRETE_FILTER_FUNCS_FILE = FILTER_FUNCS_DIR / "discrete_filter_funcs.pkl"
