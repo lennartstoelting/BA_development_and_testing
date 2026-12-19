@@ -34,6 +34,7 @@ __pycache__/
 *.csv
 *.jpg
 *.png
+*.npz
 
 # ==========================================
 # Environment Variables & Secrets

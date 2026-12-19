@@ -35,9 +35,9 @@ FILTER_HISTORY_FILE_NAME = (
 )
 FACE_DETECTIONS_FILE_NAME = "face_detections.csv"
 
-# out/version results/<version>/<recording name>/data/: the batch run results and, after
+# out/version results/<version>/<recording name>/read_only_data/: the batch run results and, after
 # postprocess_filter_results.py and postprocess_ground_truth.py (scripts/evaluation/data_pre_and_post_processing), predictions and ground truth of the same run, the evaluation only reads from here
-DATA_DIR_NAME = "data"
+DATA_DIR_NAME = "read_only_data"
 PRED_GLOBAL_FILE_NAME = (
     "pred_global_30hz.csv"  # filter history without the tentative speakers
 )

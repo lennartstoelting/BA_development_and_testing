@@ -155,7 +155,7 @@ def prompt_new_or_existing_version(version_results_dir):
         except IndexError:
             sys.exit(f'\n"{answer}" is not a version index\n')
         print(
-            f'\n > existing version "{selected_dir.name}", files with the same length are overwritten'
+            f'\n > existing version "{selected_dir.name}", existing files are overwritten'
         )
         print(CONSOLE_DIVIDER)
         return selected_dir
