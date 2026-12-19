@@ -31,8 +31,6 @@ from esekf_config import (
     SCENE_VIDEO_FILE_NAME,
     SCENE_VIDEO_TIMESTAMPS_FILE_NAME,
 )
-from modules.definitions.constants import IMU_CAM_ROTATION, IMU_CAM_TRANSLATION
-from modules.definitions.helper_funcs import R, left_quat_matrix, quat_inv
 from modules.evaluation.optitrack_to_neon_clock_sync import time_in_optitrack
 from modules.evaluation.extract_optitrack_data_ignoring_header_info import (
     MOTIVE_HEADER_ROWS,
@@ -42,6 +40,7 @@ from modules.evaluation.extract_optitrack_data_ignoring_header_info import (
 )
 from modules.visualization.draw_single_pose_on_video_frame import (
     draw_single_pose_on_video_frame,
+    transform_pose_from_imu_to_camera_frame,
 )
 
 OUTPUT_VIDEO_FILE_NAME = "gt_local.mp4"
@@ -51,17 +50,6 @@ HEAD_COLORS = {  # RGB
     "Rigid Body 002": (60, 255, 60),
     "Rigid Body 003": (60, 140, 255),
 }
-
-DELTA_P = np.asarray(IMU_CAM_TRANSLATION, dtype=float)
-DELTA_Q = np.asarray(IMU_CAM_ROTATION, dtype=float)
-
-
-def imu_to_camera(p_local, q_local):
-    """p_cam = R(Δq)^T (p_local - Δp),  q_cam = Δq^* ⊗ q_local"""
-    p_cam = R(DELTA_Q).T @ (p_local - DELTA_P)
-    q_cam = left_quat_matrix(quat_inv(DELTA_Q)) @ q_local
-    return p_cam, q_cam
-
 
 def read_gt_local(gt_local_file):
     """header, OptiTrack time [s] (N,), {head name: (positions (N, 3), quaternions w x y z (N, 4))}"""
@@ -117,7 +105,9 @@ def draw_recording(recording_name):
                 sample = nearest[frame_index]
                 for name, (positions, quaternions) in heads.items():
                     # 2. IMU frame -> camera frame
-                    p_cam, q_cam = imu_to_camera(positions[sample], quaternions[sample])
+                    p_cam, q_cam = transform_pose_from_imu_to_camera_frame(
+                        positions[sample], quaternions[sample]
+                    )
                     # 3. draw (NaN, behind the camera or outside the field of view: nothing)
                     draw_single_pose_on_video_frame(
                         frame, p_cam, q_cam, label=f"RB{name[-1]}", color=HEAD_COLORS[name]
