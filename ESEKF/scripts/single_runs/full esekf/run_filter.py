@@ -1,7 +1,7 @@
 """
 Runs the filter over one recording (prompted) and saves the results to
 out/intermediate tests/<recording name>/, for all recordings at once see
-scripts/batch_runs_in_parallel/batch_run_filter.py
+scripts/evaluation/batch_runs_in_parallel/batch_run_filter.py
 """
 
 from esekf_config import (

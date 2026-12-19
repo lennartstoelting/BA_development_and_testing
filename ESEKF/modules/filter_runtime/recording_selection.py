@@ -1,7 +1,7 @@
 """
 Finding the recording folders (one folder per recording) and the version folders in out/
 and asking the user which one to use.
-Shared by scripts/single_runs/ and scripts/batch_runs_in_parallel/, which pass in the paths from esekf_config.py.
+Shared by scripts/single_runs/ and scripts/evaluation/batch_runs_in_parallel/, which pass in the paths from esekf_config.py.
 """
 
 import sys
@@ -166,11 +166,11 @@ def prompt_new_or_existing_version(version_results_dir):
 
 
 def prompt_existing_version(version_results_dir):
-    """only existing versions, a new one is created by scripts/batch_runs_in_parallel/batch_run_filter.py"""
+    """only existing versions, a new one is created by scripts/evaluation/batch_runs_in_parallel/batch_run_filter.py"""
     version_dirs = find_version_dirs(version_results_dir)
     if not version_dirs:
         sys.exit(
-            "\nno versions yet, run scripts/batch_runs_in_parallel/batch_run_filter.py first\n"
+            "\nno versions yet, run scripts/evaluation/batch_runs_in_parallel/batch_run_filter.py first\n"
         )
 
     print("\nThe following versions are available:\n")

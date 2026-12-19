@@ -1,6 +1,8 @@
 """
-Running the filter over one recording and saving its results, shared by
-scripts/single_runs/full esekf/run_filter.py (one recording) and scripts/batch_runs_in_parallel/batch_run_filter.py (all recordings).
+Running the filter over one recording (live face detection on the video) and saving its results,
+used by scripts/single_runs/full esekf/run_filter.py (one recording),
+the batch runs (scripts/evaluation/batch_runs_in_parallel/batch_run_filter.py) use the copy with the cached
+face detections instead: modules/evaluation/run_filter_on_recording_using_cached_face_detections.py
 
 This file should not contain any of the actual mathematical operations being performed by the filter,
 it's only the connection between the recording files and the filter instance
