@@ -80,6 +80,7 @@ def check_neon_calibration(calibration_path):
         distortion_coefficients, NEON_DISTORTION_COEFFICIENTS
     ), f"distortion coefficients in {calibration_path} differ from NEON_DISTORTION_COEFFICIENTS"
 
+
 # ---------------------------------------------------------------------------
 # face detection and assignment
 # ---------------------------------------------------------------------------
@@ -96,8 +97,8 @@ ASSIGNMENT_DISTANCE_THRESHOLD = 0.5
 # a new speaker has to be updated this often within this many video frames after being added,
 # otherwise it is removed again
 SPEAKER_CONFIRMATION = {
-    "required updates": 3,
-    "within frames": 5,
+    "required updates": 7,
+    "within frames": 10,
 }
 
 # a confirmed speaker is removed again when it was not updated for this many video frames
@@ -138,8 +139,8 @@ NOISE_VARIANCES = {
     "delta_a_b_n": 9e-9,  # guess
     "delta_omega_b_n": 4e-12,  # guess
     # speaker noise impulses (discrete time) -> Q
-    "delta_v_s_n": 1e-8,  # guess
-    "delta_theta_s_n": 1e-8,  # guess
+    "delta_v_s_n": 1e-6,  # guess
+    "delta_theta_s_n": 1e-6,  # guess
     # measurement noise -> W
     "w_g": 4.5e-3,  # guess
     "w_p_s": 2.5e-4,  # guess
