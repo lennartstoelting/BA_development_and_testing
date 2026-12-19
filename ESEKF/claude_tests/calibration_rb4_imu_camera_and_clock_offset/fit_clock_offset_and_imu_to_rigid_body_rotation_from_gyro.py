@@ -1,6 +1,8 @@
 """
-Throwaway check (not reviewed): rotation between the IMU axes and the RB4 axes,
-used for IMU_TO_RIGID_BODY_ROTATION_VECTOR_DEG in scripts/ground_truth_preprocessing.py
+Throwaway check (not reviewed): clock offset Neon <-> OptiTrack and rotation between the IMU axes and the RB4 axes.
+The shifts are CLOCK_OFFSET_SECONDS in modules/evaluation/optitrack_to_neon_clock_sync.py. The rotation was used for
+IMU_TO_RIGID_BODY_ROTATION_VECTOR_DEG in scripts/evaluation/data_pre_and_post_processing/preprocess_ground_truth.py,
+which now comes from the marker click fit (fit_rigid_body_to_camera_rotation_from_marker_clicks.py).
 
 Both sensors sit rigidly on the glasses, so they measure the same rotation, only in differently aligned axes:
     omega_RB4 = R_corr omega_IMU
@@ -13,25 +15,25 @@ Results 17.12. (rotation vector in degrees, shift in ms):
     Infostand     shift 136  [-5.09, -6.50, 4.87]
     Museum        shift 134  [-4.88, -6.32, 5.26]
     Bahnhofshalle shift 112  [-4.86, -6.42, 4.91]
+
+Run from ESEKF/:
+    python claude_tests/calibration_rb4_imu_camera_and_clock_offset/fit_clock_offset_and_imu_to_rigid_body_rotation_from_gyro.py
 """
 
-from datetime import datetime
-from zoneinfo import ZoneInfo
+import importlib.util
 
 import numpy as np
 import pandas as pd
 from scipy.spatial.transform import Rotation
 
-from esekf_config import IMU_FILE_NAME, RECORDINGS_DIR
+from esekf_config import IMU_FILE_NAME, PROJECT_ROOT, RECORDINGS_DIR
 from modules.definitions.helper_funcs import left_quat_matrix, quat_inv
+from modules.evaluation.optitrack_to_neon_clock_sync import capture_start_seconds
 from modules.filter_runtime.recording_selection import find_recording_dirs
-import importlib.util
 
-from esekf_config import PROJECT_ROOT
-
-# scripts/ is no package, so ground_truth_preprocessing.py is loaded by its path
+# scripts/ is no package, so preprocess_ground_truth.py is loaded by its path
 _preprocessing_spec = importlib.util.spec_from_file_location(
-    "ground_truth_preprocessing", PROJECT_ROOT / "scripts" / "ground_truth_preprocessing.py"
+    "ground_truth_preprocessing", PROJECT_ROOT / "scripts" / "evaluation" / "data_pre_and_post_processing" / "preprocess_ground_truth.py"
 )
 ground_truth_preprocessing = importlib.util.module_from_spec(_preprocessing_spec)
 _preprocessing_spec.loader.exec_module(ground_truth_preprocessing)
@@ -40,17 +42,9 @@ convert_to_base_conventions = ground_truth_preprocessing.convert_to_base_convent
 find_optitrack_file = ground_truth_preprocessing.find_optitrack_file
 read_rigid_bodies = ground_truth_preprocessing.read_rigid_bodies
 
-OPTITRACK_TIME_ZONE = ZoneInfo("Europe/Berlin")
 GRID_STEP_SECONDS = 0.01
 SHIFTS_SECONDS = np.arange(-0.5, 0.5, 0.002)
 MIN_ANGULAR_SPEED = 0.3  # rad/s, slower samples are mostly noise
-
-
-def capture_start_seconds(header):
-    """Capture Start Time (local time of the OptiTrack PC, 24 h) as unix time [s]"""
-    start_text = header[0][header[0].index("Capture Start Time") + 1].strip()
-    start = datetime.strptime(start_text, "%Y-%m-%d %H.%M.%S.%f")
-    return start.replace(tzinfo=OPTITRACK_TIME_ZONE).timestamp()
 
 
 def rigid_body_angular_velocity(time, quaternions):

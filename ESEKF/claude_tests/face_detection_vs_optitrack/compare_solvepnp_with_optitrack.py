@@ -1,5 +1,5 @@
 """
-Compares the solvePnP face poses (run_face_detection.py -> out/<recording>/face_detections.csv)
+Compares the solvePnP face poses (run_face_detection.py -> out/intermediate tests/<recording>/face_detections.csv)
 with the OptiTrack ground truth, frame by frame, only where a face was detected.
 
 Ground truth relative to the camera:
@@ -19,11 +19,11 @@ Steps per recording
 Heads: OptiTrack body axes x forward, y left, z up -> face axes (x right, y forward, z up) with
 the same fixed axis swap, the remaining constant rotation per rigid body is the "calibration offset".
 
-Only reads recordings, CSVs and videos, writes to out/<recording>/solvepnp_vs_optitrack/
-and out/solvepnp_vs_optitrack_summary.csv.
+Only reads recordings, CSVs and videos, writes to out/intermediate tests/<recording>/solvepnp_vs_optitrack/
+and out/intermediate tests/solvepnp_vs_optitrack_summary.csv.
 
 Run from anywhere:
-    python "ESEKF/claude tests/compare_solvepnp_with_optitrack.py"
+    python "ESEKF/claude_tests/face_detection_vs_optitrack/compare_solvepnp_with_optitrack.py"
 """
 
 import csv
@@ -39,15 +39,15 @@ import numpy as np
 import pandas as pd
 from scipy.spatial.transform import Rotation, Slerp
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # ESEKF/
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # ESEKF/
 from esekf_config import (
     FACE_DETECTIONS_FILE_NAME,
     IMU_FILE_NAME,
-    OUTPUT_DIR,
+    INTERMEDIATE_TESTS_DIR,
     RECORDINGS_DIR,
 )
 
-OPTITRACK_FILE_PATTERN = "OptiTrack*_modified.csv"
+OPTITRACK_FILE_PATTERN = "OptiTrack*_unlabeled_markers_removed.csv"
 HEADER_ROW_COUNT = 8
 CAMERA_BODY = "Rigid Body 004"
 HEAD_BODIES = ["Rigid Body 001", "Rigid Body 002", "Rigid Body 003"]
@@ -59,7 +59,7 @@ TIME_WINDOW_SECONDS = 60.0  # offsets per window, to see if they stay constant
 HEAD_TURN_BINS_DEG = [0, 20, 40, 60, 180]
 FRONTAL_MAX_TURN_DEG = 30.0  # offsets are estimated on these frames only
 
-# Motive (Y-up, mm) -> ours (Z-up, m), like optitrack_ground_truth_viewer.py
+# Motive (Y-up, mm) -> ours (Z-up, m)
 MOTIVE_TO_OURS = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
 # OptiTrack body axes (x forward, y left, z up), columns = OpenCV camera axes in body axes
 CAMERA_BODY_FROM_OPENCV = np.array([[0.0, 0.0, 1.0], [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]])
@@ -321,7 +321,7 @@ def plot_head_errors(rows_per_head, residuals, distance_errors, title, output_pa
 
 
 def evaluate_recording(recording_dir, face_detections_path):
-    output_dir = OUTPUT_DIR / recording_dir.name / "solvepnp_vs_optitrack"
+    output_dir = INTERMEDIATE_TESTS_DIR / recording_dir.name / "solvepnp_vs_optitrack"
     output_dir.mkdir(parents=True, exist_ok=True)
     report = [f"{recording_dir.name}"]
 
@@ -395,10 +395,10 @@ def main():
         for directory in RECORDINGS_DIR.iterdir()
         if directory.is_dir()
         and any(directory.glob(OPTITRACK_FILE_PATTERN))
-        and (OUTPUT_DIR / directory.name / FACE_DETECTIONS_FILE_NAME).is_file()
+        and (INTERMEDIATE_TESTS_DIR / directory.name / FACE_DETECTIONS_FILE_NAME).is_file()
     )
     if not recording_dirs:
-        sys.exit("no recording with both an OptiTrack _modified.csv and out/<recording>/face_detections.csv")
+        sys.exit("no recording with both an OptiTrack _unlabeled_markers_removed.csv and out/intermediate tests/<recording>/face_detections.csv")
 
     print("\nRecordings with OptiTrack data and face detections:\n")
     for index, directory in enumerate(recording_dirs):
@@ -410,9 +410,9 @@ def main():
     summary_rows = []
     for recording_dir in selected:
         print(f"\n===== {recording_dir.name}")
-        summary_rows += evaluate_recording(recording_dir, OUTPUT_DIR / recording_dir.name / FACE_DETECTIONS_FILE_NAME)
+        summary_rows += evaluate_recording(recording_dir, INTERMEDIATE_TESTS_DIR / recording_dir.name / FACE_DETECTIONS_FILE_NAME)
     if len(selected) > 1:
-        summary_path = OUTPUT_DIR / "solvepnp_vs_optitrack_summary.csv"
+        summary_path = INTERMEDIATE_TESTS_DIR / "solvepnp_vs_optitrack_summary.csv"
         pd.DataFrame(summary_rows).round(2).to_csv(summary_path, index=False)
         print(f"\nsummary -> {summary_path}")
 

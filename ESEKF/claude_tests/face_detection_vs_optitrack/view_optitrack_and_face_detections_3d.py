@@ -20,9 +20,9 @@ Keys: E = next video frame, W = previous video frame (both pause the playback, h
 Mouse: drag = rotate, right drag = zoom
 
 Run from anywhere:
-    python "ESEKF/claude tests/optitrack_and_face_detection_viewer.py"
+    python "ESEKF/claude_tests/face_detection_vs_optitrack/view_optitrack_and_face_detections_3d.py"
         asks for a recording with out/intermediate tests/<recording>/face_detections*.csv
-    python "ESEKF/claude tests/optitrack_and_face_detection_viewer.py" <path>/<recording name>/face_detections.csv
+    python "ESEKF/claude_tests/face_detection_vs_optitrack/view_optitrack_and_face_detections_3d.py" <path>/<recording name>/face_detections.csv
         uses this file, the name of its folder has to be the recording name
 """
 
@@ -39,8 +39,8 @@ from matplotlib.widgets import Button, CheckButtons, Slider
 from scipy.optimize import linear_sum_assignment
 from scipy.spatial.transform import Rotation
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # ESEKF/
-sys.path.insert(0, str(Path(__file__).resolve().parent))  # ESEKF/claude tests/
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # ESEKF/
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # this folder, for imports of sibling scripts
 # compare_solvepnp_with_optitrack switches matplotlib to Agg (no window) on import, switched back below
 INTERACTIVE_BACKEND = matplotlib.get_backend()
 from compare_solvepnp_with_optitrack import (

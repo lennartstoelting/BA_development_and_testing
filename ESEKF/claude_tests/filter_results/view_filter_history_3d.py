@@ -1,5 +1,5 @@
 """
-3D viewer for the filter output filter_history_30hz*.csv of one recording (out/<recording>/):
+3D viewer for the filter output filter_history_30hz*.csv of one recording (out/intermediate tests/<recording>/):
 the IMU (head) and every speaker (labeled with its id) as a point plus its three body axes, with a trail,
 a time slider and play/pause. A short summary per speaker is printed to the terminal.
 
@@ -24,7 +24,7 @@ from matplotlib.animation import FuncAnimation
 from matplotlib.widgets import Button, Slider
 from scipy.spatial.transform import Rotation
 
-from esekf_config import OUTPUT_DIR
+from esekf_config import INTERMEDIATE_TESTS_DIR
 from modules.filter_runtime.recording_selection import (
     find_recording_dirs,
     prompt_file_selection,
@@ -202,7 +202,7 @@ def animate_3d(time, imu_track, speaker_tracks, title):
 
 
 def main():
-    recording_dirs = find_recording_dirs(OUTPUT_DIR, FILTER_HISTORY_FILE_PATTERN)
+    recording_dirs = find_recording_dirs(INTERMEDIATE_TESTS_DIR, FILTER_HISTORY_FILE_PATTERN)
     recording_dir = prompt_recording_selection(recording_dirs)
     csv_files = sorted(recording_dir.glob(FILTER_HISTORY_FILE_PATTERN))
     csv_path = csv_files[0] if len(csv_files) == 1 else prompt_file_selection(csv_files)

@@ -1,0 +1,17 @@
+39 frames (2026-11-24-11-46-40_Kartenspiel, 2026-11-24-12-08-11_Infostand, 2026-11-24-12-15-41_Museum), 344 clicks
+
+== no correction (raw OptiTrack) ==
+no click within 25 px of a marker
+
+== rotation only (t = 0) ==
+rotation vector [deg] (OpenCV axes x right, y down, z forward): [14.34  4.08  7.19]  +- [0.03 0.04 0.07]
+  angle 16.55 deg, euler xyz (x = pitch, y = yaw, z = roll): [14.57  3.13  7.63]
+matched 327 of 344 clicks, reprojection error RMS 8.31 px, median 6.68 px, max 22.16 px
+
+== rotation + translation ==
+rotation vector [deg] (OpenCV axes x right, y down, z forward): [14.45  4.02  7.15]  +- [0.06 0.07 0.04]
+  angle 16.62 deg, euler xyz (x = pitch, y = yaw, z = roll): [14.68  3.07  7.59]
+translation [cm]: [ 0.3  0.9 -2. ]  +- [0.2 0.1 0.1]
+matched 330 of 344 clicks, reprojection error RMS 5.52 px, median 4.00 px, max 22.45 px
+
+old face detection fit (optitrack_modify_pivot_points.py) in this convention: [14.06  4.05  6.74] deg
