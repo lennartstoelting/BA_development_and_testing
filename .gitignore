@@ -35,6 +35,8 @@ __pycache__/
 *.jpg
 *.png
 *.npz
+# html plots of the evaluation (only in the version results)
+ESEKF/out/version results/**/*.html
 
 # ==========================================
 # Environment Variables & Secrets
