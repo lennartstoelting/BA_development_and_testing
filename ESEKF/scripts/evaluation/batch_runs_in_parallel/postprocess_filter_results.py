@@ -1,17 +1,16 @@
 """
-Filter result postprocessing: runs after scripts/batch_runs_in_parallel/batch_run_filter.py,
-only the version is asked for, every filter history in its data folders is postprocessed
-(with the section length of its file name).
+Filter result postprocessing: runs after scripts/evaluation/batch_runs_in_parallel/batch_run_filter.py,
+only the version is asked for, the filter history of every recording of that version is postprocessed.
 
 The filter history has one block per video frame: one imu row, then one row per speaker.
 Both outputs keep its layout (same columns, one block per video frame),
 the tentative speakers are removed, they never count as a prediction:
 
-out/version results/<version>/<recording name>/data/
-    filter_history_30hz_<length>s.csv     from the batch run (input)
-    pred_global_30hz_<length>s.csv        filter history without the tentative speakers
-    pred_local_30hz_<length>s.csv         the same, but every row in the IMU frame of its video frame
-                                          (IMU at the origin)
+out/version results/<version>/<recording name>/read_only_data/
+    filter_history_30hz.csv     from the batch run (input)
+    pred_global_30hz.csv        filter history without the tentative speakers
+    pred_local_30hz.csv         the same, but every row in the IMU frame of its video frame
+                                (IMU at the origin)
 
 Independent of postprocess_ground_truth.py, the two can run in any order.
 """
@@ -29,7 +28,6 @@ from modules.definitions.filter_defs import get_def
 from modules.definitions.helper_funcs import R, left_quat_matrix, quat_inv
 from modules.evaluation.find_and_read_filter_runs_of_version import (
     CONFIRMED_SPEAKER_STATE_PART,
-    FILTER_HISTORY_STEM,
     IMU_STATE_PART,
     data_file,
     filter_runs,
@@ -107,20 +105,18 @@ def transform_to_imu_frame(filter_history):
     return local
 
 
-def postprocess_filter_run(recording_dir, section_length_seconds):
-    filter_history_file = data_file(
-        recording_dir, FILTER_HISTORY_FILE_NAME, section_length_seconds
-    )
+def postprocess_filter_run(recording_dir):
+    filter_history_file = data_file(recording_dir, FILTER_HISTORY_FILE_NAME)
     print(f"{recording_dir.name}, {filter_history_file.name}")
     pred_global = remove_tentative_speakers(read_filter_history(filter_history_file))
     pred_local = transform_to_imu_frame(pred_global)
     # same writing as save_filter_history (run_filter_on_recording.py)
     pred_global.to_csv(
-        data_file(recording_dir, PRED_GLOBAL_FILE_NAME, section_length_seconds),
+        data_file(recording_dir, PRED_GLOBAL_FILE_NAME),
         index=False,
     )
     pred_local.to_csv(
-        data_file(recording_dir, PRED_LOCAL_FILE_NAME, section_length_seconds),
+        data_file(recording_dir, PRED_LOCAL_FILE_NAME),
         index=False,
     )
     print("  saved pred_global and pred_local")
@@ -128,12 +124,12 @@ def postprocess_filter_run(recording_dir, section_length_seconds):
 
 def postprocess_filter_results(version_dir):
     """every filter run of version_dir, no prompts, can be called from a script that bundles all steps"""
-    runs = filter_runs(version_dir)
-    if not runs:
-        print(f"no {FILTER_HISTORY_STEM}*.csv in any data folder of this version")
+    recording_dirs = filter_runs(version_dir)
+    if not recording_dirs:
+        print(f"no {FILTER_HISTORY_FILE_NAME} in any recording folder of this version")
         return
-    for recording_dir, section_length_seconds in runs:
-        postprocess_filter_run(recording_dir, section_length_seconds)
+    for recording_dir in recording_dirs:
+        postprocess_filter_run(recording_dir)
     print(CONSOLE_DIVIDER)
 
 

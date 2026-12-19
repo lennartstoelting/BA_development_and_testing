@@ -1,15 +1,15 @@
 """
 Ground truth postprocessing: brings the preprocessed ground truth (preprocess_ground_truth.py) into the
 time span, the clock and the global frame of every filter run of one version.
-Runs after scripts/batch_runs_in_parallel/batch_run_filter.py, only the version is asked for.
+Runs after scripts/evaluation/batch_runs_in_parallel/batch_run_filter.py, only the version is asked for.
 
-out/version results/<version>/<recording name>/data/
-    filter_history_30hz_<length>s.csv     from the batch run (input, only its imu rows are used:
+out/version results/<version>/<recording name>/read_only_data/
+    filter_history_30hz.csv               from the batch run (input, only its imu rows are used:
                                           time span and IMU state at the first video frame after the calibration)
-    gt_global_aligned_<length>s.csv       gt_global moved and turned about z, so that at the first video frame
+    gt_global_aligned.csv                 gt_global moved and turned about z, so that at the first video frame
                                           after the calibration the IMU (RB4) has the position and the yaw of the
                                           filter IMU state (roll and pitch need no alignment, both frames are z up)
-    gt_local_<length>s.csv                gt_local, otherwise unchanged (the IMU frame does not depend on the
+    gt_local.csv                          gt_local, otherwise unchanged (the IMU frame does not depend on the
                                           global frame)
 
     p_aligned = R_z(Δψ) (p - p_GT,0) + p_filter,0,   q_aligned = q_z(Δψ) ⊗ q,   Δψ = ψ_filter,0 - ψ_GT,0
@@ -47,7 +47,6 @@ from modules.evaluation.extract_optitrack_data_ignoring_header_info import (
     write_motive_file,
 )
 from modules.evaluation.find_and_read_filter_runs_of_version import (
-    FILTER_HISTORY_STEM,
     IMU_STATE_PART,
     data_file,
     filter_runs,
@@ -183,11 +182,9 @@ def add_timestamp_column(header, data_rows, recording_name):
         row.insert(time_column + 1, str(timestamp))
 
 
-def postprocess_ground_truth_run(recording_dir, section_length_seconds):
+def postprocess_ground_truth_run(recording_dir):
     recording_name = recording_dir.name
-    filter_history_file = data_file(
-        recording_dir, FILTER_HISTORY_FILE_NAME, section_length_seconds
-    )
+    filter_history_file = data_file(recording_dir, FILTER_HISTORY_FILE_NAME)
     print(f"{recording_name}, {filter_history_file.name}")
 
     # time span and start state of the filter run, from its imu rows
@@ -216,7 +213,7 @@ def postprocess_ground_truth_run(recording_dir, section_length_seconds):
     add_timestamp_column(header, data_rows, recording_name)
     write_motive_file(
         header + data_rows,
-        data_file(recording_dir, GT_GLOBAL_ALIGNED_FILE_NAME, section_length_seconds),
+        data_file(recording_dir, GT_GLOBAL_ALIGNED_FILE_NAME),
     )
 
     # local: cut, timestamps
@@ -226,7 +223,7 @@ def postprocess_ground_truth_run(recording_dir, section_length_seconds):
     add_timestamp_column(header, data_rows, recording_name)
     write_motive_file(
         header + data_rows,
-        data_file(recording_dir, GT_LOCAL_FILE_NAME, section_length_seconds),
+        data_file(recording_dir, GT_LOCAL_FILE_NAME),
     )
 
     print(
@@ -237,12 +234,12 @@ def postprocess_ground_truth_run(recording_dir, section_length_seconds):
 
 def postprocess_ground_truth_of_version(version_dir):
     """every filter run of version_dir, no prompts, can be called from a script that bundles all steps"""
-    runs = filter_runs(version_dir)
-    if not runs:
-        print(f"no {FILTER_HISTORY_STEM}*.csv in any data folder of this version")
+    recording_dirs = filter_runs(version_dir)
+    if not recording_dirs:
+        print(f"no {FILTER_HISTORY_FILE_NAME} in any recording folder of this version")
         return
-    for recording_dir, section_length_seconds in runs:
-        postprocess_ground_truth_run(recording_dir, section_length_seconds)
+    for recording_dir in recording_dirs:
+        postprocess_ground_truth_run(recording_dir)
     print(CONSOLE_DIVIDER)
 
 
