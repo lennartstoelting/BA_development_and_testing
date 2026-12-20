@@ -12,7 +12,9 @@ out/version results/<version>/
             filter_history_30hz.csv
             (after postprocessing: pred_global, pred_local, gt_global_aligned, gt_local)
         visualization/          later: videos and plots of this recording
-        evaluation/             later: evaluation results of this recording
+        evaluation/
+            global/             later: evaluation results of this recording, global frame
+            local/              later: the same in the IMU frame
 
 Every run covers the whole recordings.
 The version name is typed in by the user, an existing version folder is used again
@@ -33,6 +35,9 @@ import pandas as pd
 
 from esekf_config import (
     DATA_DIR_NAME,
+    EVALUATION_DIR_NAME,
+    GLOBAL_DIR_NAME,
+    LOCAL_DIR_NAME,
     OUTPUT_DIR,
     FILTER_HISTORY_FILE_NAME,
     IMU_FILE_NAME,
@@ -58,7 +63,6 @@ from modules.filter_runtime.run_filter_on_recording import (
 CACHED_FACE_DETECTIONS_DIR = OUTPUT_DIR / "cached_face_detections"
 REPORT_FILE_NAME = "report.csv"
 VISUALIZATION_DIR_NAME = "visualization"
-EVALUATION_DIR_NAME = "evaluation"
 DESCRIPTION_FILE_NAME = "description.txt"
 # longer header lines of the report are wrapped onto several lines
 REPORT_HEADER_LINE_LENGTH = 100
@@ -166,7 +170,10 @@ def run_and_save_recording(recording_dir, version_dir, progress_bar_position):
         / FILTER_HISTORY_FILE_NAME,
     )
     (recording_output_dir / VISUALIZATION_DIR_NAME).mkdir(parents=True, exist_ok=True)
-    (recording_output_dir / EVALUATION_DIR_NAME).mkdir(parents=True, exist_ok=True)
+    for frame_of_reference_dir_name in [GLOBAL_DIR_NAME, LOCAL_DIR_NAME]:
+        (recording_output_dir / EVALUATION_DIR_NAME / frame_of_reference_dir_name).mkdir(
+            parents=True, exist_ok=True
+        )
 
     return {
         "recording": recording_dir.name,

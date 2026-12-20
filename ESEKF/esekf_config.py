@@ -38,6 +38,11 @@ FACE_DETECTIONS_FILE_NAME = "face_detections.csv"
 # out/version results/<version>/<recording name>/read_only_data/: the batch run results and, after
 # postprocess_filter_results.py and postprocess_ground_truth.py (scripts/evaluation/batch_runs_in_parallel/), predictions and ground truth of the same run, the evaluation only reads from here
 DATA_DIR_NAME = "read_only_data"
+# out/version results/<version>/<recording name>/evaluation/global/ and .../local/: evaluation results,
+# the same file names in both, the folder says which frame of reference
+EVALUATION_DIR_NAME = "evaluation"
+GLOBAL_DIR_NAME = "global"
+LOCAL_DIR_NAME = "local"
 PRED_GLOBAL_FILE_NAME = (
     "pred_global_30hz.csv"  # filter history without the tentative speakers
 )
@@ -49,6 +54,11 @@ GT_LOCAL_FILE_NAME = "gt_local.csv"
 GT_GLOBAL_ALIGNED_FILE_NAME = (
     "gt_global_aligned.csv"  # origin and yaw aligned with the filter start
 )
+# pred and gt file of each frame of reference, evaluation subfolder name -> (pred file, gt file)
+PRED_AND_GT_FILES = {
+    GLOBAL_DIR_NAME: (PRED_GLOBAL_FILE_NAME, GT_GLOBAL_ALIGNED_FILE_NAME),
+    LOCAL_DIR_NAME: (PRED_LOCAL_FILE_NAME, GT_LOCAL_FILE_NAME),
+}
 
 # dilled functions, discrete time (used by the filter) and continuous time (observability)
 DISCRETE_FILTER_FUNCS_FILE = FILTER_FUNCS_DIR / "discrete_filter_funcs.pkl"
