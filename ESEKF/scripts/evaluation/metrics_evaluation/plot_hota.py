@@ -192,35 +192,48 @@ def plot_deta_vs_assa(hota_table, title, plot_file_without_suffix):
 # ---------------------------------------------------------------------------
 
 
-def main():
-    version_dir = prompt_existing_version(VERSION_RESULTS_DIR)
+def plot_hota_over_alpha_of_recording(version_name, recording_dir, frame_of_reference):
+    """one recording, one frame of reference, no prompts"""
+    evaluation_dir = recording_dir / EVALUATION_DIR_NAME / frame_of_reference
+    hota_file = evaluation_dir / HOTA_PER_ALPHA_FILE_NAME
+    if not hota_file.is_file():
+        print(
+            f"{recording_dir.name} {frame_of_reference}: no {HOTA_PER_ALPHA_FILE_NAME}, "
+            "run create_hota_per_alpha_table.py first"
+        )
+        return
+    plot_hota_over_alpha(
+        pd.read_csv(hota_file),
+        f"{version_name} · {frame_of_reference} · {recording_dir.name} · HOTA over α",
+        evaluation_dir / HOTA_OVER_ALPHA_PLOT_NAME,
+    )
 
+
+def plot_deta_vs_assa_of_version(version_dir):
+    """the one plot of all recordings of version_dir, from hota.csv, no prompts"""
+    hota_file = version_dir / HOTA_FILE_NAME
+    if not hota_file.is_file():
+        print(f"no {HOTA_FILE_NAME}, run create_hota_table.py first")
+        return
+    plot_deta_vs_assa(
+        pd.read_csv(hota_file),
+        f"{version_dir.name} · DetA vs AssA (mean over α)",
+        version_dir / DETA_VS_ASSA_PLOT_NAME,
+    )
+
+
+def plot_hota_of_version(version_dir):
+    """every plot of version_dir, no prompts"""
     for recording_dir in filter_runs(version_dir):
         for frame_of_reference in PRED_AND_GT_FILES:
-            evaluation_dir = recording_dir / EVALUATION_DIR_NAME / frame_of_reference
-            hota_file = evaluation_dir / HOTA_PER_ALPHA_FILE_NAME
-            if not hota_file.is_file():
-                print(
-                    f"{recording_dir.name} {frame_of_reference}: no {HOTA_PER_ALPHA_FILE_NAME}, "
-                    "run create_hota_per_alpha_table.py first"
-                )
-                continue
-            plot_hota_over_alpha(
-                pd.read_csv(hota_file),
-                f"{version_dir.name} · {frame_of_reference} · {recording_dir.name} · HOTA over α",
-                evaluation_dir / HOTA_OVER_ALPHA_PLOT_NAME,
-            )
-
-    hota_file = version_dir / HOTA_FILE_NAME
-    if hota_file.is_file():
-        plot_deta_vs_assa(
-            pd.read_csv(hota_file),
-            f"{version_dir.name} · DetA vs AssA (mean over α)",
-            version_dir / DETA_VS_ASSA_PLOT_NAME,
-        )
-    else:
-        print(f"no {HOTA_FILE_NAME}, run create_hota_table.py first")
+            plot_hota_over_alpha_of_recording(version_dir.name, recording_dir, frame_of_reference)
+    plot_deta_vs_assa_of_version(version_dir)
     print(CONSOLE_DIVIDER)
+
+
+def main():
+    version_dir = prompt_existing_version(VERSION_RESULTS_DIR)
+    plot_hota_of_version(version_dir)
 
 
 if __name__ == "__main__":

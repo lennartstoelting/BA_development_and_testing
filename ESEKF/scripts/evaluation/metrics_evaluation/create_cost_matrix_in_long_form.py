@@ -128,27 +128,38 @@ def cost_table(frame_timestamps, speaker_rows, gt_timestamps, head_positions):
 # ---------------------------------------------------------------------------
 
 
+def write_cost_matrix(recording_dir, frame_of_reference):
+    """one recording, one frame of reference, :return: summary line for the console"""
+    pred_file_name, gt_file_name = PRED_AND_GT_FILES[frame_of_reference]
+    table = cost_table(
+        *read_speaker_prediction(data_file(recording_dir, pred_file_name)),
+        *read_gt_heads(data_file(recording_dir, gt_file_name)),
+    )
+    output_file = (
+        recording_dir
+        / EVALUATION_DIR_NAME
+        / frame_of_reference
+        / SPEAKER_COST_MATRIX_FILE_NAME
+    )
+    output_file.parent.mkdir(parents=True, exist_ok=True)
+    table.to_csv(output_file, index=False)
+    return (
+        f"{recording_dir.name} {frame_of_reference}: {len(table)} pairs in "
+        f"{table['frame'].nunique()} frames"
+    )
+
+
+def write_cost_matrices_of_version(version_dir):
+    """every recording of version_dir, global and local, one after the other, no prompts"""
+    for recording_dir in filter_runs(version_dir):
+        for frame_of_reference in PRED_AND_GT_FILES:
+            print(write_cost_matrix(recording_dir, frame_of_reference))
+    print(CONSOLE_DIVIDER)
+
+
 def main():
     version_dir = prompt_existing_version(VERSION_RESULTS_DIR)
-    for recording_dir in filter_runs(version_dir):
-        for frame_of_reference, (pred_file_name, gt_file_name) in PRED_AND_GT_FILES.items():
-            table = cost_table(
-                *read_speaker_prediction(data_file(recording_dir, pred_file_name)),
-                *read_gt_heads(data_file(recording_dir, gt_file_name)),
-            )
-            output_file = (
-                recording_dir
-                / EVALUATION_DIR_NAME
-                / frame_of_reference
-                / SPEAKER_COST_MATRIX_FILE_NAME
-            )
-            output_file.parent.mkdir(parents=True, exist_ok=True)
-            table.to_csv(output_file, index=False)
-            print(
-                f"{recording_dir.name} {frame_of_reference}: {len(table)} pairs in "
-                f"{table['frame'].nunique()} frames"
-            )
-    print(CONSOLE_DIVIDER)
+    write_cost_matrices_of_version(version_dir)
 
 
 if __name__ == "__main__":
