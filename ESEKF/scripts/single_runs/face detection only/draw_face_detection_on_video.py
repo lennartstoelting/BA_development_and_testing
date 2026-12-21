@@ -21,11 +21,11 @@ from esekf_config import (
 from modules.definitions.constants import (
     FACE_DETECTION_CONFIDENCE_THRESHOLD,
     FACING_CAMERA,
-    NEON_CAMERA_MATRIX,
-    NEON_DISTORTION_COEFFICIENTS,
 )
 from modules.definitions.helper_funcs import axis_angle_from_quat
-from modules.visualization.draw_pose_on_video import draw_solvePnP_axes
+from modules.visualization.draw_single_pose_on_video_frame import (
+    draw_single_pose_on_video_frame,
+)
 from modules.filter_runtime.recording_selection import (
     find_recording_dirs,
     prompt_file_selection,
@@ -89,17 +89,13 @@ def main():
                 nose_tip_position,
                 orientation_quaternion,
             ) in poses_per_frame.get(frame_index, []):
-                # back to the solvePnP form: Rodrigues vector and (3, 1) column
+                # solvePnP form for draw_solvePnP_info: Rodrigues vector and (3, 1) column
                 axis_angle = axis_angle_from_quat(orientation_quaternion)
                 rotation_vector = axis_angle.reshape(3, 1)
                 translation_vector = nose_tip_position.reshape(3, 1)
 
-                draw_solvePnP_axes(
-                    image,
-                    rotation_vector,
-                    translation_vector,
-                    NEON_CAMERA_MATRIX,
-                    NEON_DISTORTION_COEFFICIENTS,
+                draw_single_pose_on_video_frame(
+                    image, nose_tip_position, orientation_quaternion
                 )
                 draw_confidence_box(image, face_box, confidence)
                 draw_solvePnP_info(

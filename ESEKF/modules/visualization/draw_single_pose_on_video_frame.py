@@ -1,7 +1,8 @@
 """
 Draws one pose into one video frame, nothing else (no file handling, no time sync, the drawing itself
 converts no frames).
-Next to it, as a separate helper the callers use before drawing:
+Next to it, as separate helpers the callers use before drawing:
+transform_pose_from_global_to_imu_frame (global frame -> IMU frame, with the IMU pose of the same moment),
 transform_pose_from_imu_to_camera_frame (IMU frame -> OpenCV camera frame, fixed IMU -> camera transform).
 
 Input is a pose already in the OpenCV camera frame of the Neon scene camera (x right, y down, z forward):
@@ -30,7 +31,7 @@ from modules.definitions.constants import (
 )
 from modules.definitions.helper_funcs import R, left_quat_matrix, quat_inv
 
-AXIS_LENGTH_METERS = 0.1
+AXIS_LENGTH_METERS = 0.05
 POINT_RADIUS_PIXELS = 6
 LINE_THICKNESS_PIXELS = 2
 # default color of point and label, RGB (yellow)
@@ -38,12 +39,27 @@ POINT_COLOR = (255, 255, 0)
 # BGR, OpenCV order
 AXIS_COLORS = [(0, 0, 255), (0, 255, 0), (255, 0, 0)]  # x red, y green, z blue
 MINIMUM_DEPTH_METERS = 0.1
-# half of the Neon scene camera field of view (horizontal, vertical)
-HALF_FIELD_OF_VIEW_DEG = (103 / 2, 77 / 2)
+# half of the Neon scene camera field of view (horizontal, vertical),
+# a bit more than the nominal 103 x 77 deg, which cut off poses at the edges of the video
+HALF_FIELD_OF_VIEW_DEG = (110 / 2, 80 / 2)
 
 # fixed IMU -> camera transform (constants.py), Δp and Δq
 DELTA_P = np.asarray(IMU_CAM_TRANSLATION, dtype=float)
 DELTA_Q = np.asarray(IMU_CAM_ROTATION, dtype=float)
+
+
+def transform_pose_from_global_to_imu_frame(p, q, p_imu, q_imu):
+    """
+    pose in the global frame -> pose in the IMU frame (IMU at the origin), with the IMU pose of the same moment,
+    p_local = R(q_imu)^T (p - p_imu),  q_local = q_imu^* ⊗ q
+    """
+    p_local = R(np.asarray(q_imu, dtype=float)).T @ (
+        np.asarray(p, dtype=float) - np.asarray(p_imu, dtype=float)
+    )
+    q_local = left_quat_matrix(quat_inv(np.asarray(q_imu, dtype=float))) @ np.asarray(
+        q, dtype=float
+    )
+    return p_local, q_local
 
 
 def transform_pose_from_imu_to_camera_frame(p_local, q_local):
