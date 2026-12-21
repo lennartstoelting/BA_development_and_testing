@@ -30,6 +30,7 @@ Every step ends with its time (Timer) and a divider, everything is also written 
 """
 
 import subprocess
+import time
 import traceback
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
@@ -319,13 +320,16 @@ class EvaluationSteps:
 
     def finish(self):
         """summary of the failures, :return: short message for the notification"""
+        total_minutes = round((time.time() - self.timer.starting_time) / 60)
         if not self.failures:
             self.run_log.write(f"everything done {self.timer.check()}")
+            self.run_log.write(f"total time: {total_minutes} min")
             return "done"
         failed_recordings = sorted({recording for _, recording, _ in self.failures})
         self.run_log.write(
             f"done with failures in: {', '.join(failed_recordings)} {self.timer.check()}"
         )
+        self.run_log.write(f"total time: {total_minutes} min")
         for step, recording, error_text in self.failures:
             self.run_log.write(f"\n{step}, {recording}:\n{error_text}")
         return f"done, failed: {', '.join(failed_recordings)}"
