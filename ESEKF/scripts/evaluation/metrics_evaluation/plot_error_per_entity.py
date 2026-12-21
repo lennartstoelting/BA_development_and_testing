@@ -294,7 +294,8 @@ def plot_error_per_entity(version_name, recording_dir, frame_of_reference):
         )
     table = pd.read_csv(error_file)
     table["time [s]"] = (table["timestamp_ns"] - table["timestamp_ns"].min()) / 1e9
-    gt_ids = sorted(table["gt_id"].unique())
+    # the IMU first (it is special), then the speakers counting up
+    gt_ids = sorted(table["gt_id"].unique(), key=lambda gt_id: (gt_id != IMU_GT_ID, gt_id))
     title = plot_title(version_name, frame_of_reference, recording_dir.name, table)
 
     plot_html(table, gt_ids, title, evaluation_dir / f"{ERROR_PER_ENTITY_PLOT_NAME}.html")
