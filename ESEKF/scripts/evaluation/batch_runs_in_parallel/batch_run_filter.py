@@ -69,20 +69,31 @@ REPORT_HEADER_LINE_LENGTH = 100
 
 
 def main():
-    # -----------------------------------------------------------------------
-    # prompts
-    # -----------------------------------------------------------------------
-
     version_dir = prompt_new_or_existing_version(VERSION_RESULTS_DIR)
-    # the description is typed in only once per version, later runs read it from the version folder
+    description = prompt_description(version_dir)
+    print(CONSOLE_DIVIDER)
+
+    batch_run_filter_of_version(version_dir, description)
+
+    # desktop notification, so the end of the batch run is noticed without watching the console
+    subprocess.run(["notify-send", "batch_run_filter", f"{version_dir.name} done"])
+
+
+def prompt_description(version_dir):
+    """the description is typed in only once per version, later runs read it from the version folder"""
     description_file = version_dir / DESCRIPTION_FILE_NAME
     if description_file.is_file():
         description = description_file.read_text().strip()
         print(f"description: {description}")
-    else:
-        description = input("What changed in this version? (a few words): ").strip()
-    print(CONSOLE_DIVIDER)
+        return description
+    return input("What changed in this version? (a few words): ").strip()
 
+
+def batch_run_filter_of_version(version_dir, description):
+    """
+    all recordings at once (one process each), report.csv and description.txt into version_dir, no prompts,
+    stops with sys.exit before any process starts, if a cached face detection file is missing
+    """
     recording_dirs = find_recording_dirs(RECORDINGS_DIR, IMU_FILE_NAME)
     # check all caches before any process starts, so a missing one does not stop the run halfway
     missing_caches = [
@@ -131,14 +142,11 @@ def main():
         "run mode: parallel, cached face detections (fps without face detection, not real-time fps)",
     ]
     save_report(report_rows, header_lines, report_file)
-    description_file.write_text(f"{description}\n")
+    (version_dir / DESCRIPTION_FILE_NAME).write_text(f"{description}\n")
 
     print(CONSOLE_DIVIDER)
     print(pd.DataFrame(report_rows).to_string(index=False))
     print(f"\nreport saved to {report_file}")
-
-    # desktop notification, so the end of the batch run is noticed without watching the console
-    subprocess.run(["notify-send", "batch_run_filter", f"{version_dir.name} done"])
 
 
 # ---------------------------------------------------------------------------
