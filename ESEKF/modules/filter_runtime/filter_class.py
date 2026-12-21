@@ -247,6 +247,7 @@ class Filter:
         # removed are tentative speakers that were not confirmed in time and confirmed speakers that
         # were not seen for a long time or are too far away, from back to front so the indices stay valid
         imu_position = self.x[get_def("imu position")["slice"]]
+        number_of_confirmed_speakers = sum(entry.confirmed for entry in self._speakers)
         for speaker_index in reversed(range(len(self._speakers))):
             entry = self._speakers[speaker_index]
             not_confirmed_in_time = (
@@ -254,9 +255,9 @@ class Filter:
                 and entry.frames_processed_since_created
                 >= SPEAKER_CONFIRMATION["within frames"]
             )
-            unseen_too_long = (
-                entry.frames_since_last_seen >= SPEAKER_REMOVAL["unseen frames"]
-            )
+            unseen_too_long = entry.frames_since_last_seen >= SPEAKER_REMOVAL[
+                "unseen frames"
+            ](number_of_confirmed_speakers)
             speaker_position = speaker_block(self.x, speaker_index)[
                 get_def("speaker position")["slice"]
             ]

@@ -1,0 +1,1 @@
+increaced uncertainty in speaker velocity (and therefor also position) hoping to improve the tracking in faster movement and then a trivial lower cutoff for removing faces when they are more than 15 meters away, which will only cut off drifting away speakers faster, no actual change to the filters functionality

@@ -1,0 +1,62 @@
+version: v1 speaker velocity noise covariance q bigger (1e-6→5e-5) and speaker removal max distance smaller (20m→15m)
+description: increaced uncertainty in speaker velocity (and therefor also position) hoping to improve the tracking in faster movement and then a trivial lower cutoff for removing faces when they are more than 15 meters away, which will only cut off drifting away speakers faster, no actual change to the filters functionality
+date: 2026-12-21 17:14
+draw videos: True
+
+batch_run_filter.py                          finished (after 542.87s, total 542.87s)
+ ============
+
+
+postprocess_filter_results.py                finished (after 21.76s, total 564.63s)
+ ============
+
+
+postprocess_ground_truth.py                  finished (after 21.60s, total 586.23s)
+ ============
+
+
+count_speaker_ids.py                         finished (after 0.81s, total 587.04s)
+ ============
+
+
+create_cost_matrix_in_long_form.py           finished (after 13.13s, total 600.18s)
+ ============
+
+
+create_error_per_entity_table.py             finished (after 34.96s, total 635.13s)
+ ============
+
+
+create_rmse_table.py                         finished (after 2.48s, total 637.61s)
+ ============
+
+
+create_hota_per_alpha_table.py               finished (after 46.63s, total 684.24s)
+ ============
+
+
+create_hota_table.py                         finished (after 0.04s, total 684.28s)
+ ============
+
+
+create_metrics_summary.py                    finished (after 0.11s, total 684.39s)
+ ============
+
+
+plot_error_per_entity.py                     finished (after 15.07s, total 699.45s)
+ ============
+
+
+plot_hota.py (HOTA over α)                   finished (after 0.90s, total 700.35s)
+ ============
+
+
+plot_hota.py (DetA vs AssA)                  finished (after 0.42s, total 700.77s)
+ ============
+
+
+draw_filter_results_of_version_in_video.py   finished (after 1035.90s, total 1736.67s)
+ ============
+
+everything done (after 0.00s, total 1736.67s)
+total time: 29 min
