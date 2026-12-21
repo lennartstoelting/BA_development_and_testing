@@ -309,8 +309,8 @@ def plot_error_per_entity(version_name, recording_dir, frame_of_reference):
     return f"{recording_dir.name} {frame_of_reference}: plots written"
 
 
-def main():
-    version_dir = prompt_existing_version(VERSION_RESULTS_DIR)
+def plot_error_per_entity_of_version(version_dir):
+    """every recording of version_dir, global and local, one process each, no prompts"""
     # one process per recording and frame of reference
     jobs = [
         (version_dir.name, recording_dir, frame_of_reference)
@@ -323,6 +323,11 @@ def main():
         for running in running_jobs:
             print(running.result())
     print(CONSOLE_DIVIDER)
+
+
+def main():
+    version_dir = prompt_existing_version(VERSION_RESULTS_DIR)
+    plot_error_per_entity_of_version(version_dir)
 
 
 if __name__ == "__main__":
