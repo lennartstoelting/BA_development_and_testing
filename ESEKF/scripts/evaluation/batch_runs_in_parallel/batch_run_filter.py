@@ -32,6 +32,7 @@ from datetime import datetime
 
 import numpy as np
 import pandas as pd
+from tqdm import tqdm
 
 from esekf_config import (
     DATA_DIR_NAME,
@@ -117,7 +118,12 @@ def batch_run_filter_of_version(version_dir, description):
     # -----------------------------------------------------------------------
 
     print(f"running the filter on {len(recording_dirs)} recordings in parallel...\n")
-    with ProcessPoolExecutor(max_workers=len(recording_dirs)) as executor:
+    with ProcessPoolExecutor(
+        max_workers=len(recording_dirs),
+        # one lock shared by all processes, so their progress bars do not draw over each other
+        initializer=tqdm.set_lock,
+        initargs=(tqdm.get_lock(),),
+    ) as executor:
         running_recordings = [
             executor.submit(
                 run_and_save_recording,
@@ -129,6 +135,8 @@ def batch_run_filter_of_version(version_dir, description):
         ]
         # same order as recording_dirs, waits until every process is finished
         report_rows = [running.result() for running in running_recordings]
+    # the cursor is still at the first progress bar, move it below all of them
+    print("\n" * len(recording_dirs))
 
     # -----------------------------------------------------------------------
     # report

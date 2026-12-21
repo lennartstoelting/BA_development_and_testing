@@ -34,6 +34,8 @@ import traceback
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
 
+from tqdm import tqdm
+
 from batch_runs_in_parallel.batch_run_filter import (
     batch_run_filter_of_version,
     prompt_description,
@@ -228,7 +230,7 @@ class EvaluationSteps:
             (recording_dir.name, (recording_dir, position) if with_progress_bar else (recording_dir,))
             for position, recording_dir in enumerate(self.recordings_to_run(step, requires))
         ]
-        return self.run_jobs(step, function, jobs)
+        return self.run_jobs(step, function, jobs, with_progress_bars=with_progress_bar)
 
     def per_recording_and_frame(self, step, function, requires, with_version_name=False):
         """function(recording_dir, frame_of_reference), or function(version_name, recording_dir, ...)"""
@@ -274,7 +276,7 @@ class EvaluationSteps:
                 recording_dirs.append(recording_dir)
         return recording_dirs
 
-    def run_jobs(self, step, function, jobs):
+    def run_jobs(self, step, function, jobs, with_progress_bars=False):
         """
         jobs: [(recording name, arguments)], one process each, all at once,
         :return: {recording name: result} of the jobs that did not fail
@@ -283,25 +285,35 @@ class EvaluationSteps:
         if not jobs:
             self.run_log.write_step_end(step_line(step, "nothing to run"))
             return results
-        with ProcessPoolExecutor(max_workers=len(jobs)) as executor:
+        with ProcessPoolExecutor(
+            max_workers=len(jobs),
+            # one lock shared by all processes, so their progress bars do not draw over each other
+            initializer=tqdm.set_lock,
+            initargs=(tqdm.get_lock(),),
+        ) as executor:
             running_jobs = [
                 (recording_name, executor.submit(function, *arguments))
                 for recording_name, arguments in jobs
             ]
-            # same order as jobs, waits until every process is finished
-            for recording_name, running in running_jobs:
-                try:
-                    result = running.result()
-                except Exception as error:
-                    self.not_done[recording_name].add(step)
-                    self.failures.append(
-                        (step, recording_name, "".join(traceback.format_exception(error)))
-                    )
-                    self.run_log.write(step_line(step, f"FAILED for {recording_name}"))
-                    continue
-                if isinstance(result, str):
-                    print(result)
-                results[recording_name] = result
+        # leaving the with block waits until every process is finished, nothing is printed before,
+        # so progress bars are not drawn over
+        if with_progress_bars:
+            # the cursor is still at the first progress bar, move it below all of them
+            print("\n" * len(jobs))
+        # same order as jobs
+        for recording_name, running in running_jobs:
+            try:
+                result = running.result()
+            except Exception as error:
+                self.not_done[recording_name].add(step)
+                self.failures.append(
+                    (step, recording_name, "".join(traceback.format_exception(error)))
+                )
+                self.run_log.write(step_line(step, f"FAILED for {recording_name}"))
+                continue
+            if isinstance(result, str):
+                print(result)
+            results[recording_name] = result
         self.run_log.write_step_end(step_line(step, f"finished {self.timer.check()}"))
         return results
 

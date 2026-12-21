@@ -169,7 +169,12 @@ def draw_filter_results_of_version_in_videos(version_dir):
     print(
         f"drawing the filter results of {len(version_recording_dirs)} recordings in parallel...\n"
     )
-    with ProcessPoolExecutor(max_workers=len(version_recording_dirs)) as executor:
+    with ProcessPoolExecutor(
+        max_workers=len(version_recording_dirs),
+        # one lock shared by all processes, so their progress bars do not draw over each other
+        initializer=tqdm.set_lock,
+        initargs=(tqdm.get_lock(),),
+    ) as executor:
         running_recordings = [
             executor.submit(
                 draw_recording, version_recording_dir, progress_bar_position
@@ -180,6 +185,8 @@ def draw_filter_results_of_version_in_videos(version_dir):
         ]
         # same order as version_recording_dirs, raises the error of a process here, if one failed
         output_paths = [running.result() for running in running_recordings]
+    # the cursor is still at the first progress bar, move it below all of them
+    print("\n" * len(version_recording_dirs))
 
     print(CONSOLE_DIVIDER)
     for output_path in output_paths:
