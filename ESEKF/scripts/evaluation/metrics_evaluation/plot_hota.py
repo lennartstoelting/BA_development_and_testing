@@ -26,7 +26,6 @@ from esekf_config import (
 )
 from modules.evaluation.find_and_read_filter_runs_of_version import filter_runs
 from modules.filter_runtime.recording_selection import (
-    CONSOLE_DIVIDER,
     prompt_existing_version,
 )
 
@@ -228,7 +227,6 @@ def plot_hota_of_version(version_dir):
         for frame_of_reference in PRED_AND_GT_FILES:
             plot_hota_over_alpha_of_recording(version_dir.name, recording_dir, frame_of_reference)
     plot_deta_vs_assa_of_version(version_dir)
-    print(CONSOLE_DIVIDER)
 
 
 def main():

@@ -1,0 +1,21 @@
+version: v0 baseline
+description: This is the state of the filter right at the beginning, the first version and its highly unimproved output
+date: 2026-12-21 12:19
+draw videos: False
+batch_run_filter.py took (after 1421.95s, total 1421.95s)
+postprocess_filter_results.py took (after 30.89s, total 1452.84s)
+postprocess_ground_truth.py took (after 23.73s, total 1476.57s)
+count_speaker_ids.py took (after 1.15s, total 1477.72s)
+create_cost_matrix_in_long_form.py took (after 15.92s, total 1493.64s)
+create_error_per_entity_table.py took (after 37.47s, total 1531.11s)
+create_rmse_table.py took (after 2.63s, total 1533.74s)
+create_hota_per_alpha_table.py took (after 51.03s, total 1584.76s)
+create_hota_table.py took (after 0.04s, total 1584.80s)
+create_metrics_summary.py took (after 0.11s, total 1584.92s)
+plot_error_per_entity.py took (after 15.49s, total 1600.41s)
+plot_hota.py (HOTA over α) took (after 0.89s, total 1601.30s)
+plot_hota.py (DetA vs AssA) took (after 0.47s, total 1601.77s)
+
+ ============
+
+everything done (after 0.00s, total 1601.77s)

@@ -41,7 +41,6 @@ from modules.evaluation.find_and_read_filter_runs_of_version import (
     read_filter_history,
 )
 from modules.filter_runtime.recording_selection import (
-    CONSOLE_DIVIDER,
     prompt_existing_version,
 )
 
@@ -154,7 +153,6 @@ def write_cost_matrices_of_version(version_dir):
     for recording_dir in filter_runs(version_dir):
         for frame_of_reference in PRED_AND_GT_FILES:
             print(write_cost_matrix(recording_dir, frame_of_reference))
-    print(CONSOLE_DIVIDER)
 
 
 def main():

@@ -36,7 +36,6 @@ from modules.evaluation.find_and_read_filter_runs_of_version import (
     read_filter_history,
 )
 from modules.filter_runtime.recording_selection import (
-    CONSOLE_DIVIDER,
     prompt_existing_version,
 )
 
@@ -193,7 +192,6 @@ def write_hota_per_alpha_tables_of_version(version_dir):
         # same order as jobs, waits until every process is finished
         for running in running_jobs:
             print(running.result())
-    print(CONSOLE_DIVIDER)
 
 
 def main():

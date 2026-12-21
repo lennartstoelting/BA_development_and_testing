@@ -26,7 +26,6 @@ from esekf_config import (
 )
 from modules.evaluation.find_and_read_filter_runs_of_version import filter_runs
 from modules.filter_runtime.recording_selection import (
-    CONSOLE_DIVIDER,
     prompt_existing_version,
 )
 
@@ -117,7 +116,6 @@ def write_hota_table_of_version(version_dir):
     table = hota_table(version_dir)
     table.to_csv(version_dir / HOTA_FILE_NAME, index=False)
     readable_hota_table(table).to_csv(version_dir / HOTA_READABLE_FILE_NAME, index=False)
-    print(CONSOLE_DIVIDER)
 
 
 def main():

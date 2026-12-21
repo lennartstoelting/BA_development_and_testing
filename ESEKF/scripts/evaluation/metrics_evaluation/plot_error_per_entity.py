@@ -29,7 +29,6 @@ from esekf_config import (
 )
 from modules.evaluation.find_and_read_filter_runs_of_version import filter_runs
 from modules.filter_runtime.recording_selection import (
-    CONSOLE_DIVIDER,
     prompt_existing_version,
 )
 
@@ -322,7 +321,6 @@ def plot_error_per_entity_of_version(version_dir):
         # same order as jobs, waits until every process is finished
         for running in running_jobs:
             print(running.result())
-    print(CONSOLE_DIVIDER)
 
 
 def main():

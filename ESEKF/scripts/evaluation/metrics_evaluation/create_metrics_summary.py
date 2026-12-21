@@ -22,7 +22,6 @@ from modules.evaluation.read_and_update_report_of_version import (
     read_report_of_version,
 )
 from modules.filter_runtime.recording_selection import (
-    CONSOLE_DIVIDER,
     prompt_existing_version,
 )
 
@@ -92,7 +91,6 @@ def metrics_summary(version_dir):
 def write_metrics_summary_of_version(version_dir):
     """metrics_summary.csv of version_dir, no prompts"""
     metrics_summary(version_dir).to_csv(version_dir / METRICS_SUMMARY_FILE_NAME, index=False)
-    print(CONSOLE_DIVIDER)
 
 
 def main():

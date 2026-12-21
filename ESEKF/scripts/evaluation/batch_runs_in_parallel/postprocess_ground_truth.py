@@ -53,7 +53,6 @@ from modules.evaluation.find_and_read_filter_runs_of_version import (
     read_filter_history,
 )
 from modules.filter_runtime.recording_selection import (
-    CONSOLE_DIVIDER,
     prompt_existing_version,
 )
 
@@ -240,7 +239,6 @@ def postprocess_ground_truth_of_version(version_dir):
         return
     for recording_dir in recording_dirs:
         postprocess_ground_truth_run(recording_dir)
-    print(CONSOLE_DIVIDER)
 
 
 def main():
