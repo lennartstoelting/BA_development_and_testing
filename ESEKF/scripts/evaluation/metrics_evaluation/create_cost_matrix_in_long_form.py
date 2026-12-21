@@ -8,7 +8,7 @@ global and local. For every recording of one version (prompted):
 One row per video frame, gt head (RB1-3, RB4 = IMU is left out) and confirmed speaker (pred files have no
 tentative ones):
     frame, timestamp_ns, gt_time_difference [ms], gt_id, speaker_id, distance [m]
-gt sample: the one with the nearest "Timestamp (ns)" to the video frame (as in imu_error.py),
+gt sample: the one with the nearest "Timestamp (ns)" to the video frame (nearest_samples in eval_helper_funcs.py),
 distance = ||p_pred - p_gt|| (euclidean, the only cost for now).
 
 Not in the table (no pair): frames without any confirmed speaker and gt heads in a tracking gap.

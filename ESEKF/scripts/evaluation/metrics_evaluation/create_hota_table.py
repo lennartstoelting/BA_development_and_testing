@@ -1,6 +1,6 @@
 """
 HOTA summary of all evaluation/<global|local>/hota_per_alpha.csv of one version (prompted)
-(evaluate_hota.py, run that first), one table for all recordings:
+(create_hota_per_alpha_table.py, run that first), one table for all recordings:
 
     out/version results/<version>/hota.csv            (next to report.csv and rmse.csv)
     out/version results/<version>/hota_readable.csv   the same, only for reading (never read it in code):
@@ -69,7 +69,7 @@ def hota_table(version_dir):
             if not hota_file.is_file():
                 print(
                     f"{recording_dir.name} {frame_of_reference}: no {HOTA_PER_ALPHA_FILE_NAME}, "
-                    "run evaluate_hota.py first"
+                    "run create_hota_per_alpha_table.py first"
                 )
                 continue
             per_alpha_tables[recording_dir.name] = pd.read_csv(hota_file)

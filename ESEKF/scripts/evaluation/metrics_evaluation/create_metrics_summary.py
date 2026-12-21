@@ -1,7 +1,7 @@
 """
 At a glance overview of one version (prompted), a few values collected from the other tables:
 
-    report.csv   (batch_run_filter.py)        fps total, ids confirmed
+    report.csv   (batch_run_filter.py, count_speaker_ids.py) fps total, ids confirmed
     rmse.csv     (create_rmse_table.py)       euclid distance and angle RMSE of the IMU and all speakers
     hota.csv     (create_hota_table.py)       HOTA, DetA, AssA
 

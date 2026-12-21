@@ -3,7 +3,7 @@ HOTA plots of one version (prompted), as in Luiten et al. 2021, Fig. 14 (all val
 
     <recording>/evaluation/<global|local>/hota_over_alpha.html + .png
         HOTA, DetA, AssA, LocA over the localisation threshold α, from hota_per_alpha.csv
-        (evaluate_hota.py), LocA left out for an α without TP (trackeval sets it to 1 there)
+        (create_hota_per_alpha_table.py), LocA left out for an α without TP (trackeval sets it to 1 there)
     <version>/deta_vs_assa.html + .png
         one point per recording and frame of reference (mean over α, from hota.csv,
         create_hota_table.py), colour by frame of reference, grey level sets of HOTA = sqrt(DetA AssA)
@@ -202,7 +202,7 @@ def main():
             if not hota_file.is_file():
                 print(
                     f"{recording_dir.name} {frame_of_reference}: no {HOTA_PER_ALPHA_FILE_NAME}, "
-                    "run evaluate_hota.py first"
+                    "run create_hota_per_alpha_table.py first"
                 )
                 continue
             plot_hota_over_alpha(
