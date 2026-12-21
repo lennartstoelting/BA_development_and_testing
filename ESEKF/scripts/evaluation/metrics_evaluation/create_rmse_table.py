@@ -148,12 +148,17 @@ def readable_rmse_table(table):
     return pd.concat(parts, ignore_index=True)
 
 
-def main():
-    version_dir = prompt_existing_version(VERSION_RESULTS_DIR)
+def write_rmse_table_of_version(version_dir):
+    """rmse.csv and rmse_readable.csv of version_dir, no prompts"""
     table = rmse_table(version_dir)
     table.to_csv(version_dir / RMSE_FILE_NAME, index=False)
     readable_rmse_table(table).to_csv(version_dir / RMSE_READABLE_FILE_NAME, index=False)
     print(CONSOLE_DIVIDER)
+
+
+def main():
+    version_dir = prompt_existing_version(VERSION_RESULTS_DIR)
+    write_rmse_table_of_version(version_dir)
 
 
 if __name__ == "__main__":

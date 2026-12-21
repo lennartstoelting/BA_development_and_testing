@@ -112,12 +112,17 @@ def readable_hota_table(table):
     return pd.concat(parts, ignore_index=True)
 
 
-def main():
-    version_dir = prompt_existing_version(VERSION_RESULTS_DIR)
+def write_hota_table_of_version(version_dir):
+    """hota.csv and hota_readable.csv of version_dir, no prompts"""
     table = hota_table(version_dir)
     table.to_csv(version_dir / HOTA_FILE_NAME, index=False)
     readable_hota_table(table).to_csv(version_dir / HOTA_READABLE_FILE_NAME, index=False)
     print(CONSOLE_DIVIDER)
+
+
+def main():
+    version_dir = prompt_existing_version(VERSION_RESULTS_DIR)
+    write_hota_table_of_version(version_dir)
 
 
 if __name__ == "__main__":

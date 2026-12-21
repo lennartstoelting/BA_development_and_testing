@@ -89,10 +89,15 @@ def metrics_summary(version_dir):
     return pd.concat(parts, ignore_index=True)
 
 
-def main():
-    version_dir = prompt_existing_version(VERSION_RESULTS_DIR)
+def write_metrics_summary_of_version(version_dir):
+    """metrics_summary.csv of version_dir, no prompts"""
     metrics_summary(version_dir).to_csv(version_dir / METRICS_SUMMARY_FILE_NAME, index=False)
     print(CONSOLE_DIVIDER)
+
+
+def main():
+    version_dir = prompt_existing_version(VERSION_RESULTS_DIR)
+    write_metrics_summary_of_version(version_dir)
 
 
 if __name__ == "__main__":
