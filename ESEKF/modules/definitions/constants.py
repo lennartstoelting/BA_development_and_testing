@@ -104,7 +104,7 @@ SPEAKER_CONFIRMATION = {
 # a confirmed speaker is removed again when it was not updated for this many video frames
 # (30 fps -> 900 frames = 30 s) or when it is further away from the imu than this (in meters)
 SPEAKER_REMOVAL = {
-    "unseen frames": (lambda number_of_speakers: 50000 / (number_of_speakers + 1) ** 2),
+    "unseen frames": (lambda number_of_speakers: 40000 / (number_of_speakers + 1) ** 2),
     "max distance": 15.0,
 }
 
