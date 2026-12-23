@@ -15,7 +15,11 @@ import dill
 import numpy as np
 from scipy.linalg import block_diag
 
-from modules.definitions.constants import GRAVITY_CONSTANT, imu_noise_impulse_variances
+from modules.definitions.constants import (
+    GRAVITY_CONSTANT,
+    IMU_WEIGHT,
+    imu_noise_impulse_variances,
+)
 from modules.definitions.filter_defs import (
     CONTINUOUS_FILTER_FUNCS,
     DISCRETE_FILTER_FUNCS,
@@ -236,16 +240,34 @@ def _measurement_inputs(x, speaker_index):
 
 
 def predict_measurement(
-    funcs, measurement_type: MeasurementType, x, speaker_index=None
+    funcs, measurement_type: MeasurementType, x, speaker_index=None, speaker_indices=None
 ):
+    """
+    speaker_index: the one speaker of a face measurement
+    speaker_indices: the speakers in the fake velocity measurement, None = all speakers,
+        this module only knows x and not the speaker registry, so filter_class uses it to
+        filter out the tentative speakers and only pass the confirmed ones (tentative speakers
+        start with v_s = 0 and would pull v_bar towards zero)
+    """
     measurement_type = MeasurementType(measurement_type)
+    if measurement_type == MeasurementType.FAKE_VELOCITY:
+        numerator, denominator = _fake_velocity_numerator_and_denominator(
+            funcs, x, speaker_indices
+        )
+        return numerator / denominator
+
     inputs = _measurement_inputs(x, speaker_index)
     return evaluate(funcs, f"h_{measurement_type}", **inputs).flatten()
 
 
-def build_H(funcs, measurement_type: MeasurementType, x, speaker_index=None):
+def build_H(
+    funcs, measurement_type: MeasurementType, x, speaker_index=None, speaker_indices=None
+):
     """H for one measurement, already placed in the full error state width 15 + 9N"""
     measurement_type = MeasurementType(measurement_type)
+    if measurement_type == MeasurementType.FAKE_VELOCITY:
+        return _build_H_fake_velocity(funcs, x, speaker_indices)
+
     inputs = _measurement_inputs(x, speaker_index)
 
     H_imu = np.atleast_2d(evaluate(funcs, f"H_{measurement_type}_imu", **inputs))
@@ -260,6 +282,55 @@ def build_H(funcs, measurement_type: MeasurementType, x, speaker_index=None):
         )
 
     return H
+
+
+def _fake_velocity_speaker_indices(x, speaker_indices):
+    if speaker_indices is None:
+        return range(number_of_speakers(x))
+    return speaker_indices
+
+
+def _fake_velocity_numerator_and_denominator(funcs, x, speaker_indices):
+    """
+    v_bar = (A + sum_j B_j) / (w_imu + sum_j C_j), the blocks A, B_j, C_j come from the pkl,
+    w_imu is the same value that got substituted in the dill script (IMU_WEIGHT)
+    """
+    numerator = evaluate(funcs, "h_fake_velocity_imu", x_imu=imu_block(x)).flatten()
+    denominator = IMU_WEIGHT
+    for i in _fake_velocity_speaker_indices(x, speaker_indices):
+        inputs = _measurement_inputs(x, i)
+        numerator = numerator + evaluate(funcs, "h_fake_velocity_speaker", **inputs).flatten()
+        denominator += evaluate(funcs, "h_fake_velocity_speaker_weight", **inputs).item()
+    return numerator, denominator
+
+
+def _build_H_fake_velocity(funcs, x, speaker_indices):
+    """
+    quotient rule on v_bar = (A + sum_j B_j) / (w_imu + sum_j C_j):
+        H_imu   = (dA/d(delta_x_imu) + sum_j [dB_j/d(delta_x_imu) - v_bar dC_j/d(delta_x_imu)]) / denominator
+        H_s_j   = (dB_j/d(delta_x_s_j) - v_bar dC_j/d(delta_x_s_j)) / denominator
+    every speaker adds its part to the imu block (through the imu position in its weight w_j)
+    """
+    numerator, denominator = _fake_velocity_numerator_and_denominator(
+        funcs, x, speaker_indices
+    )
+    mean_velocity = numerator / denominator
+
+    H = np.zeros((3, LEN_DELTA_X_IMU + number_of_speakers(x) * LEN_DELTA_X_S))
+    H[:, :LEN_DELTA_X_IMU] = evaluate(funcs, "H_fake_velocity_imu", x_imu=imu_block(x))
+
+    for i in _fake_velocity_speaker_indices(x, speaker_indices):
+        inputs = _measurement_inputs(x, i)
+        # fmt: off
+        dB_imu = evaluate(funcs, "H_fake_velocity_speaker_to_imu", **inputs)
+        dB_speaker = evaluate(funcs, "H_fake_velocity_speaker", **inputs)
+        dC_imu = evaluate(funcs, "H_fake_velocity_speaker_weight_to_imu", **inputs).reshape(-1)
+        dC_speaker = evaluate(funcs, "H_fake_velocity_speaker_weight", **inputs).reshape(-1)
+        # fmt: on
+        H[:, :LEN_DELTA_X_IMU] += dB_imu - np.outer(mean_velocity, dC_imu)
+        H[:, speaker_error_slice(i)] = dB_speaker - np.outer(mean_velocity, dC_speaker)
+
+    return H / denominator
 
 
 # measurement noise covariance per measurement type

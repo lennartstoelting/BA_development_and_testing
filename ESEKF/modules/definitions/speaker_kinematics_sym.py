@@ -1,7 +1,7 @@
 import sympy as sym
 
 from modules.definitions.filter_defs import get_sympy_vec
-from modules.definitions.imu_kinematics_sym import dt, p, q
+from modules.definitions.imu_kinematics_sym import dt, p, q, v
 from modules.definitions.helper_funcs import (
     R,
     left_quat_matrix,
@@ -30,6 +30,10 @@ imu_cam_z_rotation = 0
 imu_cam_rotation = sym.Matrix(
     [imu_cam_w_rotation, imu_cam_x_rotation, imu_cam_y_rotation, imu_cam_z_rotation]
 )
+
+# fake velocity measurement, values in constants.py (RBF_SIGMA_IN_M, IMU_WEIGHT)
+rbf_sigma_in_velocity_correction = sym.Symbol(r"\sigma", real=True, positive=True)
+imu_weight_in_velocity_correction = sym.Symbol(r"w_{IMU}", real=True, nonnegative=True)
 
 # ---------------------------------------------------------------------------
 # nominal state
@@ -118,3 +122,20 @@ y_face = sym.Matrix.vstack(y_p_s, y_q_s)
 
 p_s_from_face = p + R(q) * (imu_cam_translation_sym + R(imu_cam_rotation) * y_p_s)
 q_s_from_face = left_quat_matrix(left_quat_matrix(q) * imu_cam_rotation) * y_q_s
+
+# fake velocity: weight w_j of one speaker in the mean velocity, rbf kernel over its distance to the imu
+speaker_weight_in_velocity_correction = sym.exp(
+    -((p_s - p).T * (p_s - p))[0] / (2 * rbf_sigma_in_velocity_correction**2)
+)
+
+# \bar v = (A + sum_j B_j) / (w_imu + sum_j C_j), the blocks only depend on the imu and one speaker
+# (like p_h_s), they get summed up over all speakers at runtime (func_and_matrix_assembly)
+velocity_correction_numerator_imu_part = (
+    imu_weight_in_velocity_correction * v
+)  # A = w_imu v
+velocity_correction_numerator_speaker_part = (
+    speaker_weight_in_velocity_correction * v_s
+)  # B_j = w_j v_s_j
+velocity_correction_denominator_speaker_part = sym.Matrix(
+    [speaker_weight_in_velocity_correction]
+)  # C_j = w_j

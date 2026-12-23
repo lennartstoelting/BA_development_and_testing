@@ -20,7 +20,12 @@ from esekf_config import (
     DISCRETE_FILTER_FUNCS_FILE,
     FILTER_FUNCS_SOURCES,
 )
-from modules.definitions.constants import IMU_CAM_ROTATION, IMU_CAM_TRANSLATION
+from modules.definitions.constants import (
+    IMU_CAM_ROTATION,
+    IMU_CAM_TRANSLATION,
+    IMU_WEIGHT,
+    RBF_SIGMA_IN_M,
+)
 from modules.definitions.filter_defs import (
     CONTINUOUS_FILTER_FUNCS,
     DISCRETE_FILTER_FUNCS,
@@ -54,10 +59,15 @@ from modules.definitions.speaker_kinematics_sym import (
     imu_cam_x_rotation,
     imu_cam_y_translation,
     imu_cam_z_translation,
+    imu_weight_in_velocity_correction,
     p_h_s,
     p_s_from_face,
     q_h_s,
     q_s_from_face,
+    rbf_sigma_in_velocity_correction,
+    velocity_correction_denominator_speaker_part,
+    velocity_correction_numerator_imu_part,
+    velocity_correction_numerator_speaker_part,
     x_s,
     x_s_dot,
     x_s_true,
@@ -85,6 +95,12 @@ IMU_CAM_SUBS = {
     imu_cam_z_translation: IMU_CAM_TRANSLATION[2],
     imu_cam_w_rotation: IMU_CAM_ROTATION[0],
     imu_cam_x_rotation: IMU_CAM_ROTATION[1],
+}
+
+# fixed values of the fake velocity measurement, substituted by their numerical values
+VELOCITY_CORRECTION_SUBS = {
+    rbf_sigma_in_velocity_correction: RBF_SIGMA_IN_M,
+    imu_weight_in_velocity_correction: IMU_WEIGHT,
 }
 
 
@@ -177,6 +193,13 @@ def derive_measurement_expressions():
         orientation_residual_jacobian(q_h_face, x_imu_s, x_imu_s_true, delta_x_imu_s),
     )
 
+    # fake velocity blocks (A, B_j, C_j), B_j and C_j depend on the imu and one speaker like face
+    A = velocity_correction_numerator_imu_part.subs(VELOCITY_CORRECTION_SUBS)
+    B = velocity_correction_numerator_speaker_part.subs(VELOCITY_CORRECTION_SUBS)
+    C = velocity_correction_denominator_speaker_part.subs(VELOCITY_CORRECTION_SUBS)
+    H_B = measurement_jacobian(B, x_imu_s, x_imu_s_true, delta_x_imu_s)
+    H_C = measurement_jacobian(C, x_imu_s, x_imu_s_true, delta_x_imu_s)
+
     return {
         # gravity measurement
         "h_gravity": g_h,
@@ -194,6 +217,15 @@ def derive_measurement_expressions():
         "H_fake_position_imu": measurement_jacobian(
             p_h, x_imu, x_imu_true, delta_x_imu
         ),
+        # fake velocity measurement (blocks, assembled in func_and_matrix_assembly)
+        "h_fake_velocity_imu": A,
+        "h_fake_velocity_speaker": B,
+        "h_fake_velocity_speaker_weight": C,
+        "H_fake_velocity_imu": measurement_jacobian(A, x_imu, x_imu_true, delta_x_imu),
+        "H_fake_velocity_speaker_to_imu": H_B[:, :len_delta_x_imu],
+        "H_fake_velocity_speaker": H_B[:, len_delta_x_imu:],
+        "H_fake_velocity_speaker_weight_to_imu": H_C[:, :len_delta_x_imu],
+        "H_fake_velocity_speaker_weight": H_C[:, len_delta_x_imu:],
         # fake yaw measurement
         "h_fake_yaw": psi_h,
         "H_fake_yaw_imu": measurement_jacobian(psi_h, x_imu, x_imu_true, delta_x_imu),

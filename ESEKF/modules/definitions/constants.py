@@ -2,28 +2,14 @@
 
 import numpy as np
 
+# ---------------------------------------------------------------------------
+# non-tunable constants
+# ---------------------------------------------------------------------------
+
 GRAVITY_CONSTANT = 9.80665
 g2ms2 = lambda g: g * GRAVITY_CONSTANT
 
-# ---------------------------------------------------------------------------
-# IMU
-# ---------------------------------------------------------------------------
-
-# length of timewindow at the start for imu calibration
-# [seconds]
-CALIBRATION_DT = 3
-
-# gravity update: only triggered while the accelerometer seems to measure nothing but gravity,
-# i.e. no linear acceleration (constant velocity is fine), checked with these two thresholds
-# |(||a|| - g)| < GRAVITY_MATCH_ACCEL_THRESHOLD  [m/s^2]
-GRAVITY_MATCH_ACCEL_THRESHOLD = 0.3
-# ||omega|| < GRAVITY_MATCH_GYRO_THRESHOLD  [rad/s]
-GRAVITY_MATCH_GYRO_THRESHOLD = 0.05
-
-# ---------------------------------------------------------------------------
-# camera frame
-# ---------------------------------------------------------------------------
-
+# camera calibration
 # global frame (r right, y forward, z up)
 # Neon scene camera frame (x right, y down, z forward)
 
@@ -79,6 +65,40 @@ def check_neon_calibration(calibration_path):
     assert np.array_equal(
         distortion_coefficients, NEON_DISTORTION_COEFFICIENTS
     ), f"distortion coefficients in {calibration_path} differ from NEON_DISTORTION_COEFFICIENTS"
+
+
+# ---------------------------------------------------------------------------
+# tunable constants
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# IMU
+# ---------------------------------------------------------------------------
+
+# length of timewindow at the start for imu calibration
+# [seconds]
+CALIBRATION_DT = 3
+
+# gravity update: only triggered while the accelerometer seems to measure nothing but gravity,
+# i.e. no linear acceleration (constant velocity is fine), checked with these two thresholds
+# |(||a|| - g)| < GRAVITY_MATCH_ACCEL_THRESHOLD  [m/s^2]
+GRAVITY_MATCH_ACCEL_THRESHOLD = 0.3
+# ||omega|| < GRAVITY_MATCH_GYRO_THRESHOLD  [rad/s]
+GRAVITY_MATCH_GYRO_THRESHOLD = 0.05
+
+# ---------------------------------------------------------------------------
+# velocity drift correction measurement
+# ---------------------------------------------------------------------------
+
+RBF_SIGMA_IN_M = (
+    2.0  # sigma: weight drops to ~0.61 at sigma and ~0.14 at 2 sigma distance
+)
+IMU_WEIGHT = 0.3  # w_imu: weight of the imu itself in the mean (1 = like a speaker right next to it)
+TRUST_WITHOUT_SPEAKERS = 0.1  # alpha_0: alpha(S) when no speaker is near
+EFFECTIVE_SPEAKERS_FOR_63_PERCENT_TRUST = 1.0  # S_0: saturation scale of alpha(S)
+MIN_KAPPA = (
+    0.01  # lower border of kappa, so the noise W = ... / kappa never divides by zero
+)
 
 
 # ---------------------------------------------------------------------------
@@ -146,6 +166,7 @@ NOISE_VARIANCES = {
     "w_p_s": 2.5e-4,  # guess
     "w_theta_s": 2.5e-4,  # guess
     "w_p": 2.5e-5,  # guess
+    "w_v": 1e-2,  # placeholder, gets scaled by alpha(S) and kappa later
     "w_psi": 5e-6,  # guess
 }
 

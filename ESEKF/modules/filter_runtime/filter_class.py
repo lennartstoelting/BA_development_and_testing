@@ -10,6 +10,11 @@ from modules.definitions.constants import (
     SPEAKER_CONFIRMATION,
     SPEAKER_REMOVAL,
     g2ms2,
+    RBF_SIGMA_IN_M,
+    IMU_WEIGHT,
+    TRUST_WITHOUT_SPEAKERS,
+    EFFECTIVE_SPEAKERS_FOR_63_PERCENT_TRUST,
+    MIN_KAPPA,
 )
 from modules.definitions.filter_defs import (
     LEN_DELTA_X_IMU,
@@ -87,7 +92,9 @@ class Filter:
         self.imu_history = []  # one row per imu sample, imu state only
         self.filter_history = []  # one block of rows per video frame, full state
 
-        self.velocity_correction_log = []  # one row per imu sample that passed the gravity gate (dry run, nothing corrected yet)
+        self.velocity_correction_log = (
+            []
+        )  # one row per imu sample that passed the gravity gate (dry run, nothing corrected yet)
 
         # speaker registry: index in this list = index of the speaker block in x and P
         self._speakers = []
@@ -200,7 +207,9 @@ class Filter:
                 mean_velocity, kappa, alpha = self._weighted_average_of_velocities()
                 self.velocity_correction_log.append(
                     [
-                        len(self.imu_history),  # row of this sample in the imu history, logged right below
+                        len(
+                            self.imu_history
+                        ),  # row of this sample in the imu history, logged right below
                         imu_timestamp_ns,
                         self.elapsed_time,
                         *mean_velocity,
@@ -451,16 +460,6 @@ class Filter:
         weighted mean velocity of imu and confirmed speakers around the imu (rbf kernel over the distance),
         plus how aligned all velocities are (kappa) and how much to trust it given the speakers (alpha)
         """
-        RBF_SIGMA_IN_M = (
-            2.0  # sigma: weight drops to ~0.61 at sigma and ~0.14 at 2 sigma distance
-        )
-        IMU_WEIGHT = 0.3  # w_imu: weight of the imu itself in the mean (1 = like a speaker right next to it)
-        TRUST_WITHOUT_SPEAKERS = 0.1  # alpha_0: alpha(S) when no speaker is near
-        EFFECTIVE_SPEAKERS_FOR_63_PERCENT_TRUST = (
-            1.0  # S_0: saturation scale of alpha(S)
-        )
-        MIN_KAPPA = 0.01  # lower border of kappa, so the noise W = ... / kappa never divides by zero
-
         imu_position = self.x[get_def("imu position")["slice"]]
         imu_velocity = self.x[get_def("imu velocity")["slice"]]
 

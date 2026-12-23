@@ -235,6 +235,7 @@ ESEKF_VECTORS = [
                 ["face position measurement noise", "m", "w_p_s", r"w_{p_s}", 3],
                 ["face orientation measurement noise", "rad", "w_theta_s", r"w_{\theta_s}", 3],
                 ["fake position measurement noise", "m", "w_p", r"w_{p}", 3],
+                ["fake velocity measurement noise", "m/s", "w_v", r"w_{v}", 3],
                 ["fake yaw measurement noise", "rad", "w_psi", r"w_{\psi}", 1],
                 # fmt: on
             ],
@@ -351,6 +352,7 @@ class MeasurementType(StrEnum):
     GRAVITY = "gravity"  # only valid while the accelerometer measures nothing but gravity (no linear acceleration)
     FACE = "face"  # one speaker, position + orientation relative to camera
     FAKE_POSITION = "fake_position"  # global imu position (Optitrack)
+    FAKE_VELOCITY = "fake_velocity"  # weighted mean velocity of imu + speakers around it should be 0 (pseudo measurement)
     FAKE_YAW = "fake_yaw"  # imu yaw (Optitrack)
 
 
@@ -359,6 +361,7 @@ MEASUREMENT_NOISE_COMPONENTS = {
     MeasurementType.GRAVITY: ["w_g"],
     MeasurementType.FACE: ["w_p_s", "w_theta_s"],
     MeasurementType.FAKE_POSITION: ["w_p"],
+    MeasurementType.FAKE_VELOCITY: ["w_v"],
     MeasurementType.FAKE_YAW: ["w_psi"],
 }
 
@@ -487,6 +490,25 @@ MEASUREMENT_FUNCS = [
                 # fmt: off
                 ["predicted fake position measurement", "h_fake_position", r"h_{p}", ["x_imu"]],
                 ["fake position measurement jacobian (imu)", "H_fake_position_imu", r"H_{p, imu}", ["x_imu"]],
+                # fmt: on
+            ],
+        ],
+        [
+            "fake velocity measurement functions",
+            "funcs_fake_velocity",
+            r"\text{fake velocity}",
+            [
+                # fmt: off
+                # h = (A + sum_j B_j) / (w_imu + sum_j C_j), blocks summed up at runtime (func_and_matrix_assembly)
+                ["fake velocity numerator, imu part (A = w_imu v)", "h_fake_velocity_imu", r"A", ["x_imu"]],
+                ["fake velocity numerator, speaker part (B_j = w_j v_s_j)", "h_fake_velocity_speaker", r"B_{j}", ["x_imu", "x_s"]],
+                ["fake velocity denominator, speaker part (C_j = w_j)", "h_fake_velocity_speaker_weight", r"C_{j}", ["x_imu", "x_s"]],
+                # jacobians of the blocks, H = (dA + sum dB_j - v_bar sum dC_j) / (w_imu + sum C_j) at runtime
+                ["jacobian of A (imu)", "H_fake_velocity_imu", r"\partial A / \partial \delta{x}_{imu}", ["x_imu"]],
+                ["jacobian of B_j (imu)", "H_fake_velocity_speaker_to_imu", r"\partial B_{j} / \partial \delta{x}_{imu}", ["x_imu", "x_s"]],
+                ["jacobian of B_j (speaker)", "H_fake_velocity_speaker", r"\partial B_{j} / \partial \delta{x}_{s}", ["x_imu", "x_s"]],
+                ["jacobian of C_j (imu)", "H_fake_velocity_speaker_weight_to_imu", r"\partial C_{j} / \partial \delta{x}_{imu}", ["x_imu", "x_s"]],
+                ["jacobian of C_j (speaker)", "H_fake_velocity_speaker_weight", r"\partial C_{j} / \partial \delta{x}_{s}", ["x_imu", "x_s"]],
                 # fmt: on
             ],
         ],
