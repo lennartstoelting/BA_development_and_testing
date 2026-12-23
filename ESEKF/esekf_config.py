@@ -33,6 +33,9 @@ IMU_HISTORY_FILE_NAME = (
 FILTER_HISTORY_FILE_NAME = (
     "filter_history_30hz.csv"  # one block per video frame, imu and all speakers
 )
+VELOCITY_CORRECTION_LOG_FILE_NAME = (
+    "velocity_correction_log_110hz.csv"  # one row per imu sample that passed the gravity gate
+)
 FACE_DETECTIONS_FILE_NAME = "face_detections.csv"
 
 # out/version results/<version>/<recording name>/read_only_data/: the batch run results and, after

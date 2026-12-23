@@ -10,6 +10,7 @@ from esekf_config import (
     IMU_HISTORY_FILE_NAME,
     INTERMEDIATE_TESTS_DIR,
     RECORDINGS_DIR,
+    VELOCITY_CORRECTION_LOG_FILE_NAME,
 )
 from modules.filter_runtime.recording_selection import (
     find_recording_dirs,
@@ -21,6 +22,7 @@ from modules.filter_runtime.run_filter_on_recording import (
     run_filter_on_recording,
     save_filter_history,
     save_imu_history,
+    save_velocity_correction_log,
 )
 
 
@@ -58,6 +60,15 @@ def main():
         / section_file_name(FILTER_HISTORY_FILE_NAME, section_length_seconds)
     )
     save_filter_history(esekf.filter_history, filter_history_file, print_status=True)
+
+    velocity_correction_log_file = (
+        INTERMEDIATE_TESTS_DIR
+        / selected_recording_dir.name
+        / section_file_name(VELOCITY_CORRECTION_LOG_FILE_NAME, section_length_seconds)
+    )
+    save_velocity_correction_log(
+        esekf.velocity_correction_log, velocity_correction_log_file, print_status=True
+    )
 
 
 if __name__ == "__main__":

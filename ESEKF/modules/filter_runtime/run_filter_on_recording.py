@@ -324,3 +324,32 @@ def save_filter_history(history_rows, filter_history_file, print_status=False):
     )  # empty for imu rows, no float ids
     filter_history_file.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(filter_history_file, index=False)
+
+
+def save_velocity_correction_log(log_rows, velocity_correction_log_file, print_status=False):
+    """one row per imu sample that passed the gravity gate: what the velocity correction would get"""
+
+    if print_status:
+        print(CONSOLE_DIVIDER)
+        print(" saving velocity correction log to csv...")
+
+    if not log_rows:
+        print("velocity correction log is empty (no imu sample passed the gate), nothing saved")
+        return
+
+    # column order of the log rows, as appended in Filter.process_imu_sample
+    df = pd.DataFrame(
+        log_rows,
+        columns=[
+            "imu_sample_index",
+            "timestamp_ns",
+            "elapsed_time",
+            "mean_velocity_x",
+            "mean_velocity_y",
+            "mean_velocity_z",
+            "kappa",
+            "alpha",
+        ],
+    )
+    velocity_correction_log_file.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(velocity_correction_log_file, index=False)

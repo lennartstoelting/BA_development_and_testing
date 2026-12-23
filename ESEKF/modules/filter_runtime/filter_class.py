@@ -87,6 +87,8 @@ class Filter:
         self.imu_history = []  # one row per imu sample, imu state only
         self.filter_history = []  # one block of rows per video frame, full state
 
+        self.velocity_correction_log = []  # one row per imu sample that passed the gravity gate (dry run, nothing corrected yet)
+
         # speaker registry: index in this list = index of the speaker block in x and P
         self._speakers = []
         self._next_speaker_id = 0
@@ -193,6 +195,19 @@ class Filter:
 
             if accel_matches_gravity:
                 self._correction_step(MeasurementType.GRAVITY, accel_in_m_ss)
+
+                # dry run: what the velocity correction would get, only logged, the state stays untouched
+                mean_velocity, kappa, alpha = self._weighted_average_of_velocities()
+                self.velocity_correction_log.append(
+                    [
+                        len(self.imu_history),  # row of this sample in the imu history, logged right below
+                        imu_timestamp_ns,
+                        self.elapsed_time,
+                        *mean_velocity,
+                        kappa,
+                        alpha,
+                    ]
+                )
 
         self._log_imu_state_110Hz(
             imu_timestamp_ns,
@@ -430,6 +445,68 @@ class Filter:
             accel_absolute,
             gyro_absolute,
         )
+
+    def _weighted_average_of_velocities(self):
+        """
+        weighted mean velocity of imu and confirmed speakers around the imu (rbf kernel over the distance),
+        plus how aligned all velocities are (kappa) and how much to trust it given the speakers (alpha)
+        """
+        RBF_SIGMA_IN_M = (
+            2.0  # sigma: weight drops to ~0.61 at sigma and ~0.14 at 2 sigma distance
+        )
+        IMU_WEIGHT = 0.3  # w_imu: weight of the imu itself in the mean (1 = like a speaker right next to it)
+        TRUST_WITHOUT_SPEAKERS = 0.1  # alpha_0: alpha(S) when no speaker is near
+        EFFECTIVE_SPEAKERS_FOR_63_PERCENT_TRUST = (
+            1.0  # S_0: saturation scale of alpha(S)
+        )
+        MIN_KAPPA = 0.01  # lower border of kappa, so the noise W = ... / kappa never divides by zero
+
+        imu_position = self.x[get_def("imu position")["slice"]]
+        imu_velocity = self.x[get_def("imu velocity")["slice"]]
+
+        # one weight w_j and one velocity v_s_j per confirmed speaker
+        # (tentative speakers start with zero velocity and would pull the mean towards zero)
+        speaker_weights = []
+        speaker_velocities = []
+        for speaker_index, entry in enumerate(self._speakers):
+            if not entry.confirmed:
+                continue
+            speaker_state = speaker_block(self.x, speaker_index)
+            speaker_position = speaker_state[get_def("speaker position")["slice"]]
+            distance = np.linalg.norm(speaker_position - imu_position)
+            speaker_weights.append(np.exp(-(distance**2) / (2 * RBF_SIGMA_IN_M**2)))
+            speaker_velocities.append(
+                speaker_state[get_def("speaker velocity")["slice"]]
+            )
+        speaker_weights = np.array(speaker_weights)  # shape (N,)
+        speaker_velocities = np.array(speaker_velocities).reshape(-1, 3)  # shape (N, 3)
+
+        # S: number of speakers, but each one counts between 0 and 1 depending on its distance
+        effective_speaker_count = np.sum(speaker_weights)
+
+        # \bar v = (w_imu v + sum_j w_j v_s_j) / (w_imu + S)
+        weighted_velocity_sum = (
+            IMU_WEIGHT * imu_velocity + speaker_weights @ speaker_velocities
+        )
+        mean_velocity = weighted_velocity_sum / (IMU_WEIGHT + effective_speaker_count)
+
+        # kappa = ||sum of weighted velocities|| / sum of weighted velocity lengths, 1 = all aligned, 0 = cancel out
+        weighted_velocity_lengths = IMU_WEIGHT * np.linalg.norm(
+            imu_velocity
+        ) + speaker_weights @ np.linalg.norm(speaker_velocities, axis=1)
+        if weighted_velocity_lengths > 0:
+            kappa = np.linalg.norm(weighted_velocity_sum) / weighted_velocity_lengths
+        else:
+            kappa = 0.0  # all velocities exactly zero, nothing to align
+        kappa = max(kappa, MIN_KAPPA)
+
+        # alpha(S) = alpha_0 + (1 - alpha_0) (1 - exp(-S / S_0))
+        alpha = TRUST_WITHOUT_SPEAKERS + (1 - TRUST_WITHOUT_SPEAKERS) * (
+            1
+            - np.exp(-effective_speaker_count / EFFECTIVE_SPEAKERS_FOR_63_PERCENT_TRUST)
+        )
+
+        return mean_velocity, kappa, alpha
 
     def _correction_step(self, measurement_type, y, speaker_index=None):
         # print(f"det of P before correction step {np.linalg.det(self.P)}")

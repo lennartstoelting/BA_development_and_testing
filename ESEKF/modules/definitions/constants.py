@@ -139,7 +139,7 @@ NOISE_VARIANCES = {
     "delta_a_b_n": 9e-9,  # guess
     "delta_omega_b_n": 4e-12,  # guess
     # speaker noise impulses (discrete time) -> Q
-    "delta_v_s_n": 1e-6,  # guess
+    "delta_v_s_n": 5e-5,  # guess
     "delta_theta_s_n": 1e-6,  # guess
     # measurement noise -> W
     "w_g": 4.5e-3,  # guess
