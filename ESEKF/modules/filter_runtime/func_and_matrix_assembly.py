@@ -17,7 +17,7 @@ from scipy.linalg import block_diag
 
 from modules.definitions.constants import (
     GRAVITY_CONSTANT,
-    IMU_WEIGHT,
+    IMU_WEIGHT_AMONG_SPEAKERS,
     imu_noise_impulse_variances,
 )
 from modules.definitions.filter_defs import (
@@ -293,10 +293,10 @@ def _fake_velocity_speaker_indices(x, speaker_indices):
 def _fake_velocity_numerator_and_denominator(funcs, x, speaker_indices):
     """
     v_bar = (A + sum_j B_j) / (w_imu + sum_j C_j), the blocks A, B_j, C_j come from the pkl,
-    w_imu is the same value that got substituted in the dill script (IMU_WEIGHT)
+    w_imu is the same value that got substituted in the dill script (IMU_WEIGHT_AMONG_SPEAKERS)
     """
     numerator = evaluate(funcs, "h_fake_velocity_imu", x_imu=imu_block(x)).flatten()
-    denominator = IMU_WEIGHT
+    denominator = IMU_WEIGHT_AMONG_SPEAKERS
     for i in _fake_velocity_speaker_indices(x, speaker_indices):
         inputs = _measurement_inputs(x, i)
         numerator = numerator + evaluate(funcs, "h_fake_velocity_speaker", **inputs).flatten()

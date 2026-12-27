@@ -1,0 +1,58 @@
+version: v2 fake position measurement added
+description: added the fake position measurement of p_imu = [0,0,1]. This should increase observability and mitigate drift.
+date: 2026-12-27 11:21
+draw videos: False
+
+batch_run_filter.py                          finished (after 728.59s, total 728.59s)
+ ============
+
+
+postprocess_filter_results.py                finished (after 24.07s, total 752.67s)
+ ============
+
+
+postprocess_ground_truth.py                  finished (after 26.78s, total 779.45s)
+ ============
+
+
+count_speaker_ids.py                         finished (after 0.84s, total 780.29s)
+ ============
+
+
+create_cost_matrix_in_long_form.py           finished (after 13.61s, total 793.90s)
+ ============
+
+
+create_error_per_entity_table.py             finished (after 43.16s, total 837.06s)
+ ============
+
+
+create_rmse_table.py                         finished (after 3.20s, total 840.26s)
+ ============
+
+
+create_hota_per_alpha_table.py               finished (after 55.93s, total 896.19s)
+ ============
+
+
+create_hota_table.py                         finished (after 0.05s, total 896.24s)
+ ============
+
+
+create_metrics_summary.py                    finished (after 0.11s, total 896.35s)
+ ============
+
+
+plot_error_per_entity.py                     finished (after 17.94s, total 914.28s)
+ ============
+
+
+plot_hota.py (HOTA over α)                   finished (after 1.06s, total 915.34s)
+ ============
+
+
+plot_hota.py (DetA vs AssA)                  finished (after 0.42s, total 915.76s)
+ ============
+
+everything done (after 0.00s, total 915.76s)
+total time: 15 min

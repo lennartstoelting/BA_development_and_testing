@@ -292,7 +292,15 @@ def _add_variances_to_components(key: str, values: dict):
         for component in vec["components"]:
             if component["var"] in values:
                 value = values[component["var"]]
-                component[key] = [value] * len(component["dims"])
+                # one value for all dimensions, or one value per dimension
+                if isinstance(value, (list, tuple)):
+                    if len(value) != len(component["dims"]):
+                        raise ValueError(
+                            f"{key} of {component['var']}: {len(component['dims'])} values needed"
+                        )
+                    component[key] = list(value)
+                else:
+                    component[key] = [value] * len(component["dims"])
                 found.add(component["var"])
 
     not_found = set(values) - found

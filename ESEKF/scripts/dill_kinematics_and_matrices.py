@@ -23,8 +23,8 @@ from esekf_config import (
 from modules.definitions.constants import (
     IMU_CAM_ROTATION,
     IMU_CAM_TRANSLATION,
-    IMU_WEIGHT,
-    RBF_SIGMA_IN_M,
+    IMU_WEIGHT_AMONG_SPEAKERS,
+    SPEAKER_INFLUENCE_SIGMA_IN_M,
 )
 from modules.definitions.filter_defs import (
     CONTINUOUS_FILTER_FUNCS,
@@ -99,8 +99,8 @@ IMU_CAM_SUBS = {
 
 # fixed values of the fake velocity measurement, substituted by their numerical values
 VELOCITY_CORRECTION_SUBS = {
-    rbf_sigma_in_velocity_correction: RBF_SIGMA_IN_M,
-    imu_weight_in_velocity_correction: IMU_WEIGHT,
+    rbf_sigma_in_velocity_correction: SPEAKER_INFLUENCE_SIGMA_IN_M,
+    imu_weight_in_velocity_correction: IMU_WEIGHT_AMONG_SPEAKERS,
 }
 
 

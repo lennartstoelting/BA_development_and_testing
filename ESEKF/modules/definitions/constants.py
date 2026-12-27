@@ -87,13 +87,17 @@ GRAVITY_MATCH_ACCEL_THRESHOLD = 0.3
 GRAVITY_MATCH_GYRO_THRESHOLD = 0.05
 
 # ---------------------------------------------------------------------------
-# velocity drift correction measurement
+# fake position measurement (and weighting of the speakers around the imu)
 # ---------------------------------------------------------------------------
 
-RBF_SIGMA_IN_M = (
+# y of the fake position measurement: the scene stays on average around the start,
+# the glasses are ~1 m above the floor on average
+FAKE_POSITION_ANCHOR = np.array([0.0, 0.0, 1.0])
+
+SPEAKER_INFLUENCE_SIGMA_IN_M = (
     2.0  # sigma: weight drops to ~0.61 at sigma and ~0.14 at 2 sigma distance
 )
-IMU_WEIGHT = 0.3  # w_imu: weight of the imu itself in the mean (1 = like a speaker right next to it)
+IMU_WEIGHT_AMONG_SPEAKERS = 0.3  # w_imu: weight of the imu itself (1 = like a speaker right next to it)
 TRUST_WITHOUT_SPEAKERS = 0.1  # alpha_0: alpha(S) when no speaker is near
 EFFECTIVE_SPEAKERS_FOR_63_PERCENT_TRUST = 1.0  # S_0: saturation scale of alpha(S)
 MIN_KAPPA = (
@@ -165,7 +169,7 @@ NOISE_VARIANCES = {
     "w_g": 4.5e-3,  # guess
     "w_p_s": 2.5e-4,  # guess
     "w_theta_s": 2.5e-4,  # guess
-    "w_p": 2.5e-5,  # guess
+    "w_p": [9.0, 9.0, 0.04],  # guess, x y: ~3 m, z: ~0.2 m, gets divided by dt alpha(S) kappa
     "w_v": 1e-2,  # placeholder, gets scaled by alpha(S) and kappa later
     "w_psi": 5e-6,  # guess
 }

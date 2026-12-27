@@ -31,7 +31,7 @@ imu_cam_rotation = sym.Matrix(
     [imu_cam_w_rotation, imu_cam_x_rotation, imu_cam_y_rotation, imu_cam_z_rotation]
 )
 
-# fake velocity measurement, values in constants.py (RBF_SIGMA_IN_M, IMU_WEIGHT)
+# fake velocity measurement, values in constants.py (SPEAKER_INFLUENCE_SIGMA_IN_M, IMU_WEIGHT_AMONG_SPEAKERS)
 rbf_sigma_in_velocity_correction = sym.Symbol(r"\sigma", real=True, positive=True)
 imu_weight_in_velocity_correction = sym.Symbol(r"w_{IMU}", real=True, nonnegative=True)
 

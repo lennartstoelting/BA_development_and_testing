@@ -1,0 +1,1 @@
+added the fake position measurement of p_imu = [0,0,1]. This should increase observability and mitigate drift.

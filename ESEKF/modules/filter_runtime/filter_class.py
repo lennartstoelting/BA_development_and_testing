@@ -10,8 +10,9 @@ from modules.definitions.constants import (
     SPEAKER_CONFIRMATION,
     SPEAKER_REMOVAL,
     g2ms2,
-    RBF_SIGMA_IN_M,
-    IMU_WEIGHT,
+    FAKE_POSITION_ANCHOR,
+    SPEAKER_INFLUENCE_SIGMA_IN_M,
+    IMU_WEIGHT_AMONG_SPEAKERS,
     TRUST_WITHOUT_SPEAKERS,
     EFFECTIVE_SPEAKERS_FOR_63_PERCENT_TRUST,
     MIN_KAPPA,
@@ -91,10 +92,6 @@ class Filter:
 
         self.imu_history = []  # one row per imu sample, imu state only
         self.filter_history = []  # one block of rows per video frame, full state
-
-        self.velocity_correction_log = (
-            []
-        )  # one row per imu sample that passed the gravity gate (dry run, nothing corrected yet)
 
         # speaker registry: index in this list = index of the speaker block in x and P
         self._speakers = []
@@ -203,20 +200,9 @@ class Filter:
             if accel_matches_gravity:
                 self._correction_step(MeasurementType.GRAVITY, accel_in_m_ss)
 
-                # dry run: what the velocity correction would get, only logged, the state stays untouched
-                mean_velocity, kappa, alpha = self._weighted_average_of_velocities()
-                self.velocity_correction_log.append(
-                    [
-                        len(
-                            self.imu_history
-                        ),  # row of this sample in the imu history, logged right below
-                        imu_timestamp_ns,
-                        self.elapsed_time,
-                        *mean_velocity,
-                        kappa,
-                        alpha,
-                    ]
-                )
+            # fake position: the scene stays on average around the start, W gets weighted
+            # in _correction_step (see _weighting_of_fake_position)
+            self._correction_step(MeasurementType.FAKE_POSITION, FAKE_POSITION_ANCHOR)
 
         self._log_imu_state_110Hz(
             imu_timestamp_ns,
@@ -455,10 +441,11 @@ class Filter:
             gyro_absolute,
         )
 
-    def _weighted_average_of_velocities(self):
+    def _weighting_of_fake_position(self):
         """
-        weighted mean velocity of imu and confirmed speakers around the imu (rbf kernel over the distance),
-        plus how aligned all velocities are (kappa) and how much to trust it given the speakers (alpha)
+        how much to trust the fake position measurement: how aligned the velocities of the imu and the
+        confirmed speakers around it are (kappa, rbf kernel over the distance), how many speakers are
+        near (alpha) and the time since the last imu sample (dt)
         """
         imu_position = self.x[get_def("imu position")["slice"]]
         imu_velocity = self.x[get_def("imu velocity")["slice"]]
@@ -473,7 +460,7 @@ class Filter:
             speaker_state = speaker_block(self.x, speaker_index)
             speaker_position = speaker_state[get_def("speaker position")["slice"]]
             distance = np.linalg.norm(speaker_position - imu_position)
-            speaker_weights.append(np.exp(-(distance**2) / (2 * RBF_SIGMA_IN_M**2)))
+            speaker_weights.append(np.exp(-(distance**2) / (2 * SPEAKER_INFLUENCE_SIGMA_IN_M**2)))
             speaker_velocities.append(
                 speaker_state[get_def("speaker velocity")["slice"]]
             )
@@ -483,14 +470,14 @@ class Filter:
         # S: number of speakers, but each one counts between 0 and 1 depending on its distance
         effective_speaker_count = np.sum(speaker_weights)
 
-        # \bar v = (w_imu v + sum_j w_j v_s_j) / (w_imu + S)
+        # w_imu v + sum_j w_j v_s_j
         weighted_velocity_sum = (
-            IMU_WEIGHT * imu_velocity + speaker_weights @ speaker_velocities
+            IMU_WEIGHT_AMONG_SPEAKERS * imu_velocity
+            + speaker_weights @ speaker_velocities
         )
-        mean_velocity = weighted_velocity_sum / (IMU_WEIGHT + effective_speaker_count)
 
         # kappa = ||sum of weighted velocities|| / sum of weighted velocity lengths, 1 = all aligned, 0 = cancel out
-        weighted_velocity_lengths = IMU_WEIGHT * np.linalg.norm(
+        weighted_velocity_lengths = IMU_WEIGHT_AMONG_SPEAKERS * np.linalg.norm(
             imu_velocity
         ) + speaker_weights @ np.linalg.norm(speaker_velocities, axis=1)
         if weighted_velocity_lengths > 0:
@@ -505,7 +492,10 @@ class Filter:
             - np.exp(-effective_speaker_count / EFFECTIVE_SPEAKERS_FOR_63_PERCENT_TRUST)
         )
 
-        return mean_velocity, kappa, alpha
+        # time since the last imu sample (previous_time is only updated at the end of process_imu_sample)
+        dt = self.current_time - self.previous_time
+
+        return kappa, alpha, dt
 
     def _correction_step(self, measurement_type, y, speaker_index=None):
         # print(f"det of P before correction step {np.linalg.det(self.P)}")
@@ -515,6 +505,9 @@ class Filter:
         )
         H = build_H(self.filter_funcs, measurement_type, self.x, speaker_index)
         W = build_W(measurement_type)
+        if measurement_type == MeasurementType.FAKE_POSITION:
+            kappa, alpha, dt = self._weighting_of_fake_position()
+            W = W / (dt * alpha * kappa)
 
         K = self.P @ H.T @ np.linalg.inv(H @ self.P @ H.T + W)
         if measurement_type == MeasurementType.GRAVITY:
